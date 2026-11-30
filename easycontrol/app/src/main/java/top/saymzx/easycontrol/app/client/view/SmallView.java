@@ -243,7 +243,7 @@ public class SmallView extends ViewOutlineProvider {
     }));
   }
 
-  // 设置悬浮窗大小拖动监听控制（右下角角标 + 右边缘 + 下边缘共用）
+  // 设置右下角角标拖动监听控制
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
     // 宽高独立、增量式拖动：按下时记录画面当前宽高，移动时按真实位移增减，保证角标跟手。
@@ -251,7 +251,7 @@ public class SmallView extends ViewOutlineProvider {
     final int[] downY = new int[1];
     final int[] startWidth = new int[1];
     final int[] startHeight = new int[1];
-    View.OnTouchListener resizeListener = (v, event) -> {
+    smallView.reSize.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           downX[0] = (int) event.getRawX();
@@ -263,19 +263,11 @@ public class SmallView extends ViewOutlineProvider {
         case MotionEvent.ACTION_MOVE:
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
-          int width = startWidth[0];
-          int height = startHeight[0];
-          if (v == smallView.reSizeRight) width += dx;          // 右边缘：只改宽
-          else if (v == smallView.reSizeBottom) height += dy;   // 下边缘：只改高
-          else { width += dx; height += dy; }                   // 右下角：宽高都改
-          setSmallWindowSize(width, height);
+          setSmallWindowSize(startWidth[0] + dx, startHeight[0] + dy);
           break;
       }
       return true;
-    };
-    smallView.reSize.setOnTouchListener(resizeListener);
-    smallView.reSizeRight.setOnTouchListener(resizeListener);
-    smallView.reSizeBottom.setOnTouchListener(resizeListener);
+    });
   }
 
   // 直接把宽高交给控制器设置，绕开按比例 contain 缩放

@@ -263,15 +263,21 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   // 小窗拖拽：直接按指定的宽高设置画面尺寸，不做 contain 缩放，保证角标跟手
+  // 注意：本方法运行在后台 HandlerThread，操作 View 必须切回主线程，否则会抛
+  // CalledFromWrongThreadException 并被误判为“连接断开”。
   private void setSmallWindowSize(ByteBuffer byteBuffer) {
     int width = Math.max(byteBuffer.getInt(), minLength);
     int height = Math.max(byteBuffer.getInt(), minLength);
-    this.smallWindowSize = new Pair<>(width, height);
-    surfaceSize = this.smallWindowSize;
-    ViewGroup.LayoutParams layoutParams = textureView.getLayoutParams();
-    layoutParams.width = width;
-    layoutParams.height = height;
-    textureView.setLayoutParams(layoutParams);
+    final int finalWidth = width;
+    final int finalHeight = height;
+    AppData.uiHandler.post(() -> {
+      smallWindowSize = new Pair<>(finalWidth, finalHeight);
+      surfaceSize = smallWindowSize;
+      ViewGroup.LayoutParams layoutParams = textureView.getLayoutParams();
+      layoutParams.width = finalWidth;
+      layoutParams.height = finalHeight;
+      textureView.setLayoutParams(layoutParams);
+    });
   }
 
   private void updateVideoSize(ByteBuffer byteBuffer) {
