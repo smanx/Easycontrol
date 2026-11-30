@@ -270,7 +270,11 @@ public class SmallView extends ViewOutlineProvider {
           // 若以高度为准，换算成等效的宽度增量；取绝对值较大者，跟手且比例不变
           float deltaByHeight = dy * ratio[0];
           float delta = Math.abs(dx) >= Math.abs(deltaByHeight) ? dx : deltaByHeight;
-          int width = Math.max(startWidth[0] + (int) delta, PublicTools.dp2px(200f));
+          // 最小尺寸按视频比例算：短边锁定 minLength，长边按比例推导。
+          // 这样触底时宽高一起停，不会把长方形拖成正方形。
+          int minLength = PublicTools.dp2px(200f);
+          int minWidth = ratio[0] >= 1f ? (int) (minLength * ratio[0]) : minLength;
+          int width = Math.max(startWidth[0] + (int) delta, minWidth);
           int height = (int) (width / ratio[0]);
           setSmallWindowSize(width, height);
           break;
