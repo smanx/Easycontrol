@@ -49,6 +49,8 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   private Pair<Integer, Integer> videoSize;
   private Pair<Integer, Integer> maxSize;
   private Pair<Integer, Integer> surfaceSize;
+  // 小窗拖拽时的自由宽高（直接指定 textureView 尺寸，绕开按比例 contain 缩放，保证跟手）
+  private Pair<Integer, Integer> smallWindowSize;
 
   // 执行线程
   private final HandlerThread mainThread = new HandlerThread("easycontrol_client_main");
@@ -133,6 +135,9 @@ public class ClientController implements TextureView.SurfaceTextureListener {
           break;
         case "updateMaxSize":
           updateMaxSize(byteBuffer);
+          break;
+        case "setSmallWindowSize":
+          setSmallWindowSize(byteBuffer);
           break;
         case "updateVideoSize":
           updateVideoSize(byteBuffer);
@@ -252,7 +257,21 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     int width = Math.max(byteBuffer.getInt(), minLength);
     int height = Math.max(byteBuffer.getInt(), minLength);
     this.maxSize = new Pair<>(width, height);
+    // 尺寸重新由外部指定时，清除自由尺寸，回到按比例缩放
+    this.smallWindowSize = null;
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
+  }
+
+  // 小窗拖拽：直接按指定的宽高设置画面尺寸，不做 contain 缩放，保证角标跟手
+  private void setSmallWindowSize(ByteBuffer byteBuffer) {
+    int width = Math.max(byteBuffer.getInt(), minLength);
+    int height = Math.max(byteBuffer.getInt(), minLength);
+    this.smallWindowSize = new Pair<>(width, height);
+    surfaceSize = this.smallWindowSize;
+    ViewGroup.LayoutParams layoutParams = textureView.getLayoutParams();
+    layoutParams.width = width;
+    layoutParams.height = height;
+    textureView.setLayoutParams(layoutParams);
   }
 
   private void updateVideoSize(ByteBuffer byteBuffer) {
@@ -286,6 +305,8 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 重新计算TextureView大小
   private void reCalculateTextureViewSize() {
     if (maxSize == null || videoSize == null) return;
+    // 小窗自由拖拽期间，尺寸由 smallWindowSize 直接指定，不参与按比例缩放
+    if (smallWindowSize != null && smallView != null && smallView.isShow()) return;
     Pair<Integer, Integer> maxSize = this.maxSize;
     if (smallView != null && smallView.isShow()) {
       if (videoSize.first < videoSize.second) maxSize = new Pair<>(this.maxSize.first, this.maxSize.first);

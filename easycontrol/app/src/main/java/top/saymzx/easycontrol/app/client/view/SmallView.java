@@ -203,32 +203,29 @@ public class SmallView extends ViewOutlineProvider {
   /**
    * 宽度适配 / 大小还原。
    *
-   * 首次点击：记录当前小窗大小，并把对应方向的边长设为被控设备画面的长边。
-   * reCalculateTextureViewSize() 在小窗模式下以边长作为正方形边界，按视频比例
-   * contain 缩放，因此这样设置后小窗宽度正好等于被控设备画面的宽度（横屏取
-   * 横屏宽度，竖屏取竖屏宽度）。
-   * 再次点击：还原到点击前记录的大小。
+   * 首次点击：记录当前画面宽高，把小窗宽度设为被控设备画面宽度（高度按视频比例），
+   * 这样小窗 1:1 显示被控画面。
+   * 再次点击：还原到点击前记录的宽高。
    */
   private void toggleWidthFit() {
     Pair<Integer, Integer> videoSize = clientController.getVideoSize();
     if (videoSize == null) return;
+    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
     if (!widthFitApplied) {
-      savedSmallLength = device.smallLength;
-      savedSmallLengthLan = device.smallLengthLan;
-      int longSide = Math.max(videoSize.first, videoSize.second);
-      if (videoSize.first < videoSize.second) device.smallLength = longSide;
-      else device.smallLengthLan = longSide;
+      savedSmallLength = lp.width;
+      savedSmallLengthLan = lp.height;
+      int width = videoSize.first;
+      int height = videoSize.second;
+      setSmallWindowSize(width, height);
       widthFitApplied = true;
       smallView.buttonWidthFit.setImageResource(R.drawable.window_restore);
       smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_restore));
     } else {
-      device.smallLength = savedSmallLength;
-      device.smallLengthLan = savedSmallLengthLan;
+      setSmallWindowSize(savedSmallLength, savedSmallLengthLan);
       widthFitApplied = false;
       smallView.buttonWidthFit.setImageResource(R.drawable.width_fit);
       smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_fit));
     }
-    updateMaxSize();
     changeBarView();
   }
 
@@ -249,27 +246,29 @@ public class SmallView extends ViewOutlineProvider {
   // 设置悬浮窗大小拖动监听控制（右下角角标 + 右边缘 + 下边缘共用）
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
-    // 采用“增量式”拖动：记录按下时的位置与边长，移动时按位移增减，避免跳变。
+    // 宽高独立、增量式拖动：按下时记录画面当前宽高，移动时按真实位移增减，保证角标跟手。
     final int[] downX = new int[1];
     final int[] downY = new int[1];
-    final int[] startLength = new int[1];
+    final int[] startWidth = new int[1];
+    final int[] startHeight = new int[1];
     View.OnTouchListener resizeListener = (v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           downX[0] = (int) event.getRawX();
           downY[0] = (int) event.getRawY();
-          startLength[0] = currentLength();
+          ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
+          startWidth[0] = lp.width;
+          startHeight[0] = lp.height;
           break;
         case MotionEvent.ACTION_MOVE:
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
-          // 右边缘只关心水平位移，下边缘只关心竖直位移，角标取两者较大值
-          int delta = (v == smallView.reSizeRight) ? dx : (v == smallView.reSizeBottom) ? dy : Math.max(dx, dy);
-          setCurrentLength(startLength[0] + delta);
-          // 每帧更新起点，使增量累加且手指始终“跟手”
-          downX[0] = (int) event.getRawX();
-          downY[0] = (int) event.getRawY();
-          startLength[0] = currentLength();
+          int width = startWidth[0];
+          int height = startHeight[0];
+          if (v == smallView.reSizeRight) width += dx;          // 右边缘：只改宽
+          else if (v == smallView.reSizeBottom) height += dy;   // 下边缘：只改高
+          else { width += dx; height += dy; }                   // 右下角：宽高都改
+          setSmallWindowSize(width, height);
           break;
       }
       return true;
@@ -279,17 +278,13 @@ public class SmallView extends ViewOutlineProvider {
     smallView.reSizeBottom.setOnTouchListener(resizeListener);
   }
 
-  // 当前方向对应的边长（竖屏/横屏分开保存）
-  private int currentLength() {
-    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
-    return lp.width < lp.height ? device.smallLength : device.smallLengthLan;
-  }
-
-  private void setCurrentLength(int length) {
-    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
-    if (lp.width < lp.height) device.smallLength = length;
-    else device.smallLengthLan = length;
-    updateMaxSize();
+  // 直接把宽高交给控制器设置，绕开按比例 contain 缩放
+  private void setSmallWindowSize(int width, int height) {
+    ByteBuffer byteBuffer = ByteBuffer.allocate(8);
+    byteBuffer.putInt(width);
+    byteBuffer.putInt(height);
+    byteBuffer.flip();
+    clientController.handleAction("setSmallWindowSize", byteBuffer, 0);
   }
 
   private void updateSite(int x, int y) {
@@ -341,12 +336,11 @@ public class SmallView extends ViewOutlineProvider {
     int height = textureViewLayoutParams.height;
     int startX = smallViewParams.x;
     int startY = smallViewParams.y;
-    // 检测到大小超出
+    // 检测到大小超出：按自由宽高方式钳制回屏幕范围，保持跟手后的比例
     if (width > screenMaxWidth + 200 || height > screenMaxHeight + 200) {
-      int maxLength = Math.min(screenMaxWidth, screenMaxHeight);
-      if (width < height) device.smallLength = maxLength;
-      else device.smallLengthLan = maxLength;
-      updateMaxSize();
+      int fitWidth = Math.min(width, screenMaxWidth);
+      int fitHeight = Math.min(height, screenMaxHeight);
+      setSmallWindowSize(fitWidth, fitHeight);
       updateSite(0, statusBarHeight);
       return;
     }

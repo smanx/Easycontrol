@@ -79,6 +79,7 @@
     android:layout_marginTop="60dp"
     android:layout_marginBottom="60dp"
     android:background="@drawable/resize_handle"
+    android:elevation="8dp"
     android:focusable="false" />
 
   <View
@@ -90,6 +91,7 @@
     android:layout_marginEnd="60dp"
     android:layout_marginBottom="4dp"
     android:background="@drawable/resize_handle"
+    android:elevation="8dp"
     android:focusable="false" />
 
   <FrameLayout
@@ -231,6 +233,7 @@
     android:layout_height="40dp"
     android:layout_gravity="end|bottom"
     android:background="@drawable/resize_handle"
+    android:elevation="8dp"
     android:focusable="false" />
 
 </top.saymzx.easycontrol.app.client.view.MyViewForSmallView>
