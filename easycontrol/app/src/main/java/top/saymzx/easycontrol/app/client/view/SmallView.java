@@ -249,19 +249,47 @@ public class SmallView extends ViewOutlineProvider {
   // 设置悬浮窗大小拖动监听控制（右下角角标 + 右边缘 + 下边缘共用）
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
+    // 采用“增量式”拖动：记录按下时的位置与边长，移动时按位移增减，避免跳变。
+    final int[] downX = new int[1];
+    final int[] downY = new int[1];
+    final int[] startLength = new int[1];
     View.OnTouchListener resizeListener = (v, event) -> {
-      int sizeX = (int) (event.getRawX() - smallViewParams.x);
-      int sizeY = (int) (event.getRawY() - smallViewParams.y);
-      int length = Math.max(sizeX, sizeY);
-      ViewGroup.LayoutParams textureViewLayoutParams = clientController.getTextureView().getLayoutParams();
-      if (textureViewLayoutParams.width < textureViewLayoutParams.height) device.smallLength = length;
-      else device.smallLengthLan = length;
-      updateMaxSize();
+      switch (event.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          downX[0] = (int) event.getRawX();
+          downY[0] = (int) event.getRawY();
+          startLength[0] = currentLength();
+          break;
+        case MotionEvent.ACTION_MOVE:
+          int dx = (int) event.getRawX() - downX[0];
+          int dy = (int) event.getRawY() - downY[0];
+          // 右边缘只关心水平位移，下边缘只关心竖直位移，角标取两者较大值
+          int delta = (v == smallView.reSizeRight) ? dx : (v == smallView.reSizeBottom) ? dy : Math.max(dx, dy);
+          setCurrentLength(startLength[0] + delta);
+          // 每帧更新起点，使增量累加且手指始终“跟手”
+          downX[0] = (int) event.getRawX();
+          downY[0] = (int) event.getRawY();
+          startLength[0] = currentLength();
+          break;
+      }
       return true;
     };
     smallView.reSize.setOnTouchListener(resizeListener);
     smallView.reSizeRight.setOnTouchListener(resizeListener);
     smallView.reSizeBottom.setOnTouchListener(resizeListener);
+  }
+
+  // 当前方向对应的边长（竖屏/横屏分开保存）
+  private int currentLength() {
+    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
+    return lp.width < lp.height ? device.smallLength : device.smallLengthLan;
+  }
+
+  private void setCurrentLength(int length) {
+    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
+    if (lp.width < lp.height) device.smallLength = length;
+    else device.smallLengthLan = length;
+    updateMaxSize();
   }
 
   private void updateSite(int x, int y) {
