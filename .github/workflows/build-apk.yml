@@ -40,32 +40,28 @@ jobs:
       - name: Build release APK
         run: ./gradlew clean assembleRelease --no-daemon
 
-      - name: Sign APK with a temporary CI keystore
+      - name: Sign APK with fixed keystore
         run: |
-          KEYSTORE="$RUNNER_TEMP/easycontrol-ci.jks"
-          keytool -genkeypair -v \
-            -storetype JKS \
-            -keystore "$KEYSTORE" \
-            -storepass android -keypass android \
-            -alias easycontrol -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Easycontrol CI, OU=CI, O=Easycontrol, L=NA, ST=NA, C=US" >/dev/null 2>&1
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle | head -1)
+          APK_NAME="Easycontrol-v${VERSION}-build${{ github.run_number }}.apk"
           "$BUILD_TOOLS_DIR/zipalign" -f -p 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk \
             app/build/outputs/apk/release/app-release-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks "$KEYSTORE" \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --out app/build/outputs/apk/release/Easycontrol-release.apk \
+            --ks ci-keystore.jks \
+            --ks-pass pass:easycontrol2026 \
+            --key-pass pass:easycontrol2026 \
+            --out "app/build/outputs/apk/release/${APK_NAME}" \
             app/build/outputs/apk/release/app-release-aligned.apk
-          "$BUILD_TOOLS_DIR/apksigner" verify app/build/outputs/apk/release/Easycontrol-release.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify "app/build/outputs/apk/release/${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Easycontrol-APK
-          path: easycontrol/app/build/outputs/apk/release/Easycontrol-release.apk
+          name: ${{ env.APK_NAME }}
+          path: easycontrol/app/build/outputs/apk/release/Easycontrol-v*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -75,7 +71,8 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle | head -1)
           TAG="v${VERSION}-build${{ github.run_number }}"
+          APK=$(ls app/build/outputs/apk/release/Easycontrol-v*.apk | head -1)
           gh release create "$TAG" \
-            app/build/outputs/apk/release/Easycontrol-release.apk \
+            "$APK" \
             --title "Easycontrol v${VERSION} (构建 #${{ github.run_number }})" \
             --generate-notes

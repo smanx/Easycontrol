@@ -54,6 +54,16 @@ public class Client {
 
   public static void startDevice(Device device) {
     if (device == null) return;
+    Client client = allClient.get(device.uuid);
+    if (client != null) {
+      // 设备仍在投屏中（例如当前处于小窗/迷你窗），此时重新点击投屏不应静默忽略，
+      // 而应把已有的画面重新唤出为全屏，否则用户会感觉“点了没反应”。
+      if (client.clientController != null && !client.isClosed) {
+        // 按设备原有的“连接时进入的界面”设置重新唤出画面
+        client.clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
+      }
+      return;
+    }
     new Client(device);
   }
 
