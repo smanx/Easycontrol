@@ -50,3 +50,7 @@ android {
 
 dependencies {
 }
+
+// 先构建 server 模块，并把生成的 APK 拷贝为 app 的 raw 资源
+// (R.raw.easycontrol_server)，否则 app 编译时会因缺少该资源而失败。
+preBuild.dependsOn ':server:copyRelease'

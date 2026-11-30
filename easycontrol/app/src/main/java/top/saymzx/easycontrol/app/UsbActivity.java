@@ -16,7 +16,8 @@ public class UsbActivity extends Activity {
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     SharedPreferences sharedPreferences = this.getSharedPreferences("setting", Context.MODE_PRIVATE);
-    if (sharedPreferences.getBoolean("isActive", false)) {
+    // 开源构建默认已激活，直接处理 USB 设备接入
+    if (sharedPreferences.getBoolean("isActive", true)) {
       if (AppData.mainActivity == null) startActivity(new Intent(this, MainActivity.class));
       else {
         Intent intent = new Intent();

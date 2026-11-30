@@ -12,5 +12,5 @@ easycontrol/app/src/main/res/raw/easycontrol_server.jar
 easycontrol/server/build
 easycontrol/server/.gradle
 
-easycontrol/app/src/main/java/top/saymzx/easycontrol/app/helper/ActiveHelper.java
+# 激活模块已使用开源占位实现（ActiveHelper.java），需纳入版本控制
 easycontrol/cloud

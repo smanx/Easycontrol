@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = "Easycontrol"
 include ':app'
 include ':server'
-include ':cloud'
+// ':cloud' 模块已从仓库中移除（见 .gitignore），不再参与构建
+

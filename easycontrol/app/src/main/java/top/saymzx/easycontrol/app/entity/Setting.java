@@ -10,7 +10,8 @@ public final class Setting {
   private final SharedPreferences.Editor editor;
 
   public boolean getIsActive() {
-    return sharedPreferences.getBoolean("isActive", false);
+    // 开源构建不依赖官方激活服务，默认视为已激活
+    return sharedPreferences.getBoolean("isActive", true);
   }
 
   public void setIsActive(boolean value) {
