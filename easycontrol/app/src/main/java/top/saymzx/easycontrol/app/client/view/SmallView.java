@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.os.Build;
 import android.text.InputType;
 import android.util.DisplayMetrics;
+import android.util.Pair;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -35,6 +36,11 @@ public class SmallView extends ViewOutlineProvider {
   private ClientController clientController;
   private boolean isShow = false;
   private boolean light = true;
+
+  // 宽度适配 / 大小还原
+  private boolean widthFitApplied = false;
+  private int savedSmallLength = 0;
+  private int savedSmallLengthLan = 0;
 
   // 悬浮窗
   private final ModuleSmallViewBinding smallView = ModuleSmallViewBinding.inflate(LayoutInflater.from(AppData.applicationContext));
@@ -191,6 +197,39 @@ public class SmallView extends ViewOutlineProvider {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
+    smallView.buttonWidthFit.setOnClickListener(v -> toggleWidthFit());
+  }
+
+  /**
+   * 宽度适配 / 大小还原。
+   *
+   * 首次点击：记录当前小窗大小，并把对应方向的边长设为被控设备画面的长边。
+   * reCalculateTextureViewSize() 在小窗模式下以边长作为正方形边界，按视频比例
+   * contain 缩放，因此这样设置后小窗宽度正好等于被控设备画面的宽度（横屏取
+   * 横屏宽度，竖屏取竖屏宽度）。
+   * 再次点击：还原到点击前记录的大小。
+   */
+  private void toggleWidthFit() {
+    Pair<Integer, Integer> videoSize = clientController.getVideoSize();
+    if (videoSize == null) return;
+    if (!widthFitApplied) {
+      savedSmallLength = device.smallLength;
+      savedSmallLengthLan = device.smallLengthLan;
+      int longSide = Math.max(videoSize.first, videoSize.second);
+      if (videoSize.first < videoSize.second) device.smallLength = longSide;
+      else device.smallLengthLan = longSide;
+      widthFitApplied = true;
+      smallView.buttonWidthFit.setImageResource(R.drawable.window_restore);
+      smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_restore));
+    } else {
+      device.smallLength = savedSmallLength;
+      device.smallLengthLan = savedSmallLengthLan;
+      widthFitApplied = false;
+      smallView.buttonWidthFit.setImageResource(R.drawable.width_fit);
+      smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_fit));
+    }
+    updateMaxSize();
+    changeBarView();
   }
 
   // 导航栏隐藏

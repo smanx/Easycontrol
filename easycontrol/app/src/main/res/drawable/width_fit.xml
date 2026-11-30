@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="200dp"
+  android:height="200dp"
+  android:viewportWidth="1024"
+  android:viewportHeight="1024">
+  <!-- 左右双向箭头：宽度适配 -->
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M128,512L320,320L320,448L704,448L704,320L896,512L704,704L704,576L320,576L320,704Z" />
+</vector>

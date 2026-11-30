@@ -165,6 +165,11 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     return textureView;
   }
 
+  /** 当前视频画面尺寸（即被控设备按方向缩放后的宽高），用于小窗宽度适配。 */
+  public Pair<Integer, Integer> getVideoSize() {
+    return videoSize;
+  }
+
   private synchronized void changeToFull() {
     hide();
     Intent intent = new Intent(AppData.mainActivity, FullActivity.class);

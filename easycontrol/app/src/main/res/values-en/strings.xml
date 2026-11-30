@@ -129,4 +129,8 @@
   <string name="toast_stream_closed">Disconnected</string>
   <string name="toast_float_per">Need floating window permission</string>
 
+  <!-- Small window menu -->
+  <string name="width_fit">Fit width</string>
+  <string name="width_restore">Restore size</string>
+
 </resources>
