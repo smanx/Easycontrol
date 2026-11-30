@@ -246,10 +246,10 @@ public class SmallView extends ViewOutlineProvider {
     }));
   }
 
-  // 设置悬浮窗大小拖动按钮监听控制
+  // 设置悬浮窗大小拖动监听控制（右下角角标 + 右边缘 + 下边缘共用）
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
-    smallView.reSize.setOnTouchListener((v, event) -> {
+    View.OnTouchListener resizeListener = (v, event) -> {
       int sizeX = (int) (event.getRawX() - smallViewParams.x);
       int sizeY = (int) (event.getRawY() - smallViewParams.y);
       int length = Math.max(sizeX, sizeY);
@@ -258,7 +258,10 @@ public class SmallView extends ViewOutlineProvider {
       else device.smallLengthLan = length;
       updateMaxSize();
       return true;
-    });
+    };
+    smallView.reSize.setOnTouchListener(resizeListener);
+    smallView.reSizeRight.setOnTouchListener(resizeListener);
+    smallView.reSizeBottom.setOnTouchListener(resizeListener);
   }
 
   private void updateSite(int x, int y) {
