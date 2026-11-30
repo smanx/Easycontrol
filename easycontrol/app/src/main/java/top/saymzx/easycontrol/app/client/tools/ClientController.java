@@ -262,16 +262,25 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
   }
 
-  // 小窗拖拽：直接按指定的宽高设置画面尺寸，不做 contain 缩放，保证角标跟手
+  // 小窗拖拽：按视频比例强制等比设置画面尺寸，保证比例永不被拖乱。
   // 注意：本方法运行在后台 HandlerThread，操作 View 必须切回主线程，否则会抛
   // CalledFromWrongThreadException 并被误判为“连接断开”。
-  // 宽高由 SmallView 按视频比例算好（含最小值钳制），这里只做基本的安全下限，
-  // 不能各自独立钳制到 minLength，否则会破坏比例、把长方形拖成正方形。
+  // 强制规则：只取传入宽度作为缩放依据，高度一律按 videoSize 比例换算；
+  // 宽度不得小于按比例算出的最小宽度（短边=minLength），触底后宽高一起停。
   private void setSmallWindowSize(ByteBuffer byteBuffer) {
-    int width = Math.max(byteBuffer.getInt(), 1);
-    int height = Math.max(byteBuffer.getInt(), 1);
-    final int finalWidth = width;
-    final int finalHeight = height;
+    int width = byteBuffer.getInt();
+    final int finalWidth;
+    final int finalHeight;
+    if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
+      float ratio = (float) videoSize.first / videoSize.second;
+      int minWidth = ratio >= 1f ? (int) (minLength * ratio) : minLength;
+      width = Math.max(width, minWidth);
+      finalWidth = width;
+      finalHeight = (int) (width / ratio);
+    } else {
+      finalWidth = Math.max(width, 1);
+      finalHeight = Math.max(byteBuffer.getInt(), 1);
+    }
     AppData.uiHandler.post(() -> {
       smallWindowSize = new Pair<>(finalWidth, finalHeight);
       surfaceSize = smallWindowSize;
