@@ -246,11 +246,13 @@ public class SmallView extends ViewOutlineProvider {
   // 设置右下角角标拖动监听控制
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
-    // 宽高独立、增量式拖动：按下时记录画面当前宽高，移动时按真实位移增减，保证角标跟手。
+    // 等比缩放：按下时记录画面宽高与视频比例，拖动时把 dy 换算成等效宽度增量，
+    // 取水平/竖直方向中位移较大的作为缩放依据，再按视频比例算出高度，保证比例不变。
     final int[] downX = new int[1];
     final int[] downY = new int[1];
     final int[] startWidth = new int[1];
     final int[] startHeight = new int[1];
+    final float[] ratio = new float[1];
     smallView.reSize.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
@@ -259,11 +261,18 @@ public class SmallView extends ViewOutlineProvider {
           ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
           startWidth[0] = lp.width;
           startHeight[0] = lp.height;
+          Pair<Integer, Integer> vs = clientController.getVideoSize();
+          ratio[0] = (vs != null && vs.second != 0) ? (float) vs.first / vs.second : (float) startWidth[0] / startHeight[0];
           break;
         case MotionEvent.ACTION_MOVE:
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
-          setSmallWindowSize(startWidth[0] + dx, startHeight[0] + dy);
+          // 若以高度为准，换算成等效的宽度增量；取绝对值较大者，跟手且比例不变
+          float deltaByHeight = dy * ratio[0];
+          float delta = Math.abs(dx) >= Math.abs(deltaByHeight) ? dx : deltaByHeight;
+          int width = Math.max(startWidth[0] + (int) delta, PublicTools.dp2px(200f));
+          int height = (int) (width / ratio[0]);
+          setSmallWindowSize(width, height);
           break;
       }
       return true;
@@ -328,10 +337,15 @@ public class SmallView extends ViewOutlineProvider {
     int height = textureViewLayoutParams.height;
     int startX = smallViewParams.x;
     int startY = smallViewParams.y;
-    // 检测到大小超出：按自由宽高方式钳制回屏幕范围，保持跟手后的比例
+    // 检测到大小超出：按视频比例等比钳制回屏幕范围
     if (width > screenMaxWidth + 200 || height > screenMaxHeight + 200) {
+      float ratio = (float) width / height;
       int fitWidth = Math.min(width, screenMaxWidth);
-      int fitHeight = Math.min(height, screenMaxHeight);
+      int fitHeight = (int) (fitWidth / ratio);
+      if (fitHeight > screenMaxHeight) {
+        fitHeight = screenMaxHeight;
+        fitWidth = (int) (fitHeight * ratio);
+      }
       setSmallWindowSize(fitWidth, fitHeight);
       updateSite(0, statusBarHeight);
       return;

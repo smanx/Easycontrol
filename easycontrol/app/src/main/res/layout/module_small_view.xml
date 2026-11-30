@@ -208,8 +208,6 @@
     android:layout_width="30dp"
     android:layout_height="40dp"
     android:layout_gravity="end|bottom"
-    android:background="@drawable/resize_handle"
-    android:elevation="8dp"
     android:focusable="false" />
 
 </top.saymzx.easycontrol.app.client.view.MyViewForSmallView>
