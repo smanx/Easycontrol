@@ -102,6 +102,8 @@ public class ScrcpyPlayer {
     pendingWidth = width;
     pendingHeight = height;
     pendingReset.set(true);
+    // 同步更新触摸坐标换算用的尺寸（ClientStream.writeToMain 读取），否则旋转后触控错位
+    stream.updateVideoSize(width, height);
     AppData.uiHandler.post(() -> {
       ClientController cc = Client.getClientController(uuid);
       if (cc != null && width > 0 && height > 0) cc.setScrcpyVideoSize(width, height);

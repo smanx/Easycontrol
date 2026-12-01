@@ -1,10 +1,13 @@
 package top.saymzx.easycontrol.app.scrcpy;
 
+import android.widget.Toast;
+
 import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.adb.Adb;
 import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
+import top.saymzx.easycontrol.app.client.decode.DecodecTools;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 
@@ -26,8 +29,9 @@ public class ScrcpyStream {
   public final BufferStream videoStream;
   public final BufferStream audioStream;
   public final BufferStream controlStream;
-  public final int videoWidth;
-  public final int videoHeight;
+  // 非 final：旋转导致 session meta 尺寸变化时同步更新，保证触摸坐标换算用实际画面尺寸
+  public volatile int videoWidth;
+  public volatile int videoHeight;
   public final int videoCodecId;
   public final int audioCodecId;
 
@@ -47,16 +51,31 @@ public class ScrcpyStream {
     //    单应用投屏时即等于虚拟屏分辨率，镜像时等于被控端主屏分辨率。
     //    非 0 时：若单应用投屏启用了自定义分辨率，max_size 不得小于其长边，
     //    否则 scrcpy 会按 max_size 把视频（及虚拟屏输出）缩小，导致自定义分辨率不生效。
+    String singleApp = device.startApp == null ? "" : device.startApp;
     int maxSize = device.maxSize;
     if (maxSize != 0
-      && !"".equals(device.startApp == null ? "" : device.startApp)
+      && !"".equals(singleApp)
       && device.customResolutionOnConnect
       && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
       maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
     }
+    // 镜像投屏：被控端主屏可能是竖屏高分（如 1080x2400），会超出老设备解码器的高度上限
+    // （如骁龙410 仅支持 1920x1088）导致 OMX_ErrorHardware 黑屏。
+    // 动态检测本机解码器安全边长，镜像时把 max_size 限制到该值，让 server 先缩放再编码。
+    // 单应用投屏不动（尺寸由自定义分辨率控制，已验证正常）。
+    if ("".equals(singleApp)) {
+      int decoderMax = DecodecTools.getVideoDecoderMaxDimension(device.useH265);
+      if (decoderMax > 0 && (maxSize == 0 || maxSize > decoderMax)) {
+        maxSize = decoderMax;
+        // 提示用户：画质被自动降级以适配本机解码能力（这是告知，不是需用户确认的决策）。
+        // 构造在后台线程，切到 UI 线程弹长时长 Toast。
+        AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext,
+          "已自动降低画质以适配本机解码能力（最长边限制为 " + decoderMax + "）",
+          Toast.LENGTH_LONG).show());
+      }
+    }
 
     // 3. 启动 server（后台，不等待结束）
-    String singleApp = device.startApp == null ? "" : device.startApp;
     startAppPackage = singleApp;
     StringBuilder cmd = new StringBuilder();
     cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
@@ -91,6 +110,9 @@ public class ScrcpyStream {
       }
       if (dpi > 0) nd.append('/').append(dpi);
       cmd.append(nd).append(" ");
+      // 不锁定捕获方向：让应用按自身方向显示（竖屏应用竖着显示、横屏应用横着显示），实现自适应。
+      // 虚拟屏旋转导致的尺寸变化由 ScrcpyPlayer.onNewSession -> stream.updateVideoSize 处理，
+      // 触摸坐标会跟随实际画面尺寸，不会错位。
     }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
@@ -150,6 +172,14 @@ public class ScrcpyStream {
 
   private ByteBuffer readIntBytes(BufferStream stream, int size) throws Exception {
     return stream.readByteArray(size);
+  }
+
+  // 视频尺寸变化时更新，供触摸坐标换算使用（ClientStream.writeToMain）
+  public void updateVideoSize(int width, int height) {
+    if (width > 0 && height > 0) {
+      videoWidth = width;
+      videoHeight = height;
+    }
   }
 
   public void writeControl(ByteBuffer data) throws Exception {
