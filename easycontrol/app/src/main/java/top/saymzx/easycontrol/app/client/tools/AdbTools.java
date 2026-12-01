@@ -43,6 +43,19 @@ public class AdbTools {
     }).start();
   }
 
+  // 获取被控端所有应用包名（pm list packages），结果通过回调返回
+  public static void getAppList(Device device, MyInterface.MyFunctionString handle) {
+    new Thread(() -> {
+      try {
+        Adb adb = connectADB(device);
+        String output = adb.runAdbCmd("pm list packages");
+        AppData.uiHandler.post(() -> handle.run(output));
+      } catch (Exception e) {
+        AppData.uiHandler.post(() -> handle.run(null));
+      }
+    }).start();
+  }
+
   public static void restartOnTcpip(Device device, MyInterface.MyFunctionBoolean handle) {
     new Thread(() -> {
       try {

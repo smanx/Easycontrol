@@ -52,6 +52,12 @@
   <string name="device_address_hint">IPv4/v6 addresses or domain</string>
   <string name="device_start_app">Just One App</string>
   <string name="device_start_app_hint">If empty, will cast a screen.</string>
+  <string name="device_get_apps">Get app list</string>
+  <string name="device_select_app">Select an app</string>
+  <string name="device_search_app_hint">Type a keyword to filter packages</string>
+  <string name="device_no_app_match">No matching app</string>
+  <string name="toast_get_apps_fail">Failed to get app list, check connection</string>
+  <string name="toast_get_apps_empty">No apps found</string>
   <string name="device_ppi">PPI (pixel density)</string>
   <string name="device_ppi_hint">Empty for device default, e.g. 320; adjust app display size</string>
   <string name="device_adb_port">ADB Port</string>

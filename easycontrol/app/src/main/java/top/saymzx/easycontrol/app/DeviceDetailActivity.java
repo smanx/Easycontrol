@@ -10,12 +10,20 @@ import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.ListView;
+import android.widget.TextView;
 import android.widget.Toast;
+import android.text.TextWatcher;
+import android.text.Editable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.UUID;
 
+import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ActivityDeviceDetailBinding;
+import top.saymzx.easycontrol.app.databinding.ItemAppListBinding;
 import top.saymzx.easycontrol.app.databinding.ItemLoadingBinding;
 import top.saymzx.easycontrol.app.databinding.ItemScanAddressListBinding;
 import top.saymzx.easycontrol.app.databinding.ItemTextBinding;
@@ -106,6 +114,7 @@ public class DeviceDetailActivity extends Activity {
   private void setListener() {
     activityDeviceDetailBinding.backButton.setOnClickListener(v -> finish());
     activityDeviceDetailBinding.buttonScan.setOnClickListener(v -> scanAddress());
+    activityDeviceDetailBinding.buttonGetApps.setOnClickListener(v -> showAppPicker());
     // 设置确认按钮监听
     activityDeviceDetailBinding.ok.setOnClickListener(v -> {
       String name = String.valueOf(activityDeviceDetailBinding.name.getText());
@@ -166,5 +175,71 @@ public class DeviceDetailActivity extends Activity {
         dialog.show();
       });
     }).start();
+  }
+
+  // 获取并筛选被控端应用包名，选中后填入单应用输入框
+  private void showAppPicker() {
+    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(this);
+    loading.second.show();
+    AdbTools.getAppList(device, output -> {
+      loading.second.cancel();
+      if (output == null) {
+        Toast.makeText(this, getString(R.string.toast_get_apps_fail), Toast.LENGTH_SHORT).show();
+        return;
+      }
+      // 解析 pm list packages 输出：每行 "package:xxx"，取包名并排序
+      ArrayList<String> allApps = new ArrayList<>();
+      for (String line : output.split("\\r?\\n")) {
+        String trimmed = line.trim();
+        if (trimmed.startsWith("package:")) {
+          String pkg = trimmed.substring("package:".length()).trim();
+          if (!pkg.isEmpty()) allApps.add(pkg);
+        }
+      }
+      Collections.sort(allApps);
+      if (allApps.isEmpty()) {
+        Toast.makeText(this, getString(R.string.toast_get_apps_empty), Toast.LENGTH_SHORT).show();
+        return;
+      }
+      showAppPickerDialog(allApps);
+    });
+  }
+
+  private void showAppPickerDialog(ArrayList<String> allApps) {
+    ItemAppListBinding view = ItemAppListBinding.inflate(LayoutInflater.from(this));
+    Dialog dialog = ViewTools.createDialog(this, true, view.getRoot());
+    ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>(allApps));
+    view.appList.setAdapter(adapter);
+
+    // 模糊匹配：输入关键字实时过滤
+    view.appSearch.addTextChangedListener(new TextWatcher() {
+      @Override
+      public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+      @Override
+      public void onTextChanged(CharSequence s, int start, int before, int count) {
+        String keyword = s.toString().trim().toLowerCase();
+        ArrayList<String> filtered = new ArrayList<>();
+        for (String pkg : allApps) {
+          if (keyword.isEmpty() || pkg.toLowerCase().contains(keyword)) filtered.add(pkg);
+        }
+        adapter.clear();
+        adapter.addAll(filtered);
+        adapter.notifyDataSetChanged();
+        view.appEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+      }
+
+      @Override
+      public void afterTextChanged(Editable s) { }
+    });
+
+    // 选中应用：填入单应用输入框并关闭
+    view.appList.setOnItemClickListener((parent, itemView, position, id) -> {
+      String selected = adapter.getItem(position);
+      activityDeviceDetailBinding.startApp.setText(selected);
+      dialog.cancel();
+    });
+
+    dialog.show();
   }
 }
