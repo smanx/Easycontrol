@@ -10,10 +10,6 @@ public class Device {
   public String name;
   public String address = "";
   public String startApp = "";
-  // 投屏模式：0=单应用，1=完整桌面镜像（扩展屏）
-  public int displayMode = 0;
-  // 自定义虚拟屏 PPI（density），0=使用被控端默认
-  public int ppi = 0;
   public int adbPort = 5555;
   public int serverPort = 25166;
   public boolean listenClip=true;
@@ -69,8 +65,6 @@ public class Device {
     newDevice.name = name;
     newDevice.address = address;
     newDevice.startApp = startApp;
-    newDevice.displayMode = displayMode;
-    newDevice.ppi = ppi;
     newDevice.adbPort = adbPort;
     newDevice.serverPort = serverPort;
     newDevice.listenClip = listenClip;

@@ -82,9 +82,7 @@ public class ClientStream {
       + " keepAwake=" + (device.keepWakeOnRunning ? 1 : 0)
       + " supportH265=" + ((device.useH265 && supportH265) ? 1 : 0)
       + " supportOpus=" + (supportOpus ? 1 : 0)
-      + " startApp=" + device.startApp
-      + " displayMode=" + device.displayMode
-      + " ppi=" + device.ppi + " \n").getBytes()));
+      + " startApp=" + device.startApp + " \n").getBytes()));
   }
 
   // 连接Server
