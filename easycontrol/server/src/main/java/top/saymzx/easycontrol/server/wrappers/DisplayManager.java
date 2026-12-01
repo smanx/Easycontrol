@@ -75,8 +75,12 @@ public final class DisplayManager {
     int flags = android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL | android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) flags |= VIRTUAL_DISPLAY_FLAG_TRUSTED | VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP | VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED;
 
+    // PPI：自定义 density 优先（单应用投屏也可用），否则用被控端真实屏幕 density
+    int density = top.saymzx.easycontrol.server.entity.Options.ppi > 0
+      ? top.saymzx.easycontrol.server.entity.Options.ppi : realDisplayinfo.density;
+
     Surface surface = MediaCodec.createPersistentInputSurface();
     android.hardware.display.DisplayManager displayManager = android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class).newInstance(FakeContext.get());
-    return displayManager.createVirtualDisplay("easycontrol", realDisplayinfo.width, realDisplayinfo.height, realDisplayinfo.density, surface, flags);
+    return displayManager.createVirtualDisplay("easycontrol", realDisplayinfo.width, realDisplayinfo.height, density, surface, flags);
   }
 }

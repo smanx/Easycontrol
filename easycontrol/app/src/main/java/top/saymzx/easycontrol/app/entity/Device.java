@@ -10,6 +10,8 @@ public class Device {
   public String name;
   public String address = "";
   public String startApp = "";
+  // 自定义虚拟屏 PPI（density），0=使用被控端默认
+  public int ppi = 0;
   public int adbPort = 5555;
   public int serverPort = 25166;
   public boolean listenClip=true;
@@ -65,6 +67,7 @@ public class Device {
     newDevice.name = name;
     newDevice.address = address;
     newDevice.startApp = startApp;
+    newDevice.ppi = ppi;
     newDevice.adbPort = adbPort;
     newDevice.serverPort = serverPort;
     newDevice.listenClip = listenClip;

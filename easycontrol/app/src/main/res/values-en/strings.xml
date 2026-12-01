@@ -52,6 +52,8 @@
   <string name="device_address_hint">IPv4/v6 addresses or domain</string>
   <string name="device_start_app">Just One App</string>
   <string name="device_start_app_hint">If empty, will cast a screen.</string>
+  <string name="device_ppi">PPI (pixel density)</string>
+  <string name="device_ppi_hint">Empty for device default, e.g. 320; adjust app display size</string>
   <string name="device_adb_port">ADB Port</string>
   <string name="device_server_port">Server Port</string>
 

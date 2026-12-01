@@ -63,6 +63,7 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.name.setText(device.name);
     activityDeviceDetailBinding.address.setText(device.address);
     activityDeviceDetailBinding.startApp.setText(device.startApp);
+    activityDeviceDetailBinding.ppi.setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
     activityDeviceDetailBinding.serverPort.setText(String.valueOf(device.serverPort));
     activityDeviceDetailBinding.customResolution.setVisibility(device.customResolutionOnConnect ? View.VISIBLE : View.GONE);
@@ -116,6 +117,14 @@ public class DeviceDetailActivity extends Activity {
       device.name = name;
       device.address = device.isLinkDevice() ? device.uuid : address;
       device.startApp = String.valueOf(activityDeviceDetailBinding.startApp.getText());
+      // 自定义 PPI：留空或非法则用默认(0)
+      String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
+      try {
+        device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr);
+      } catch (NumberFormatException e) {
+        device.ppi = 0;
+      }
+      if (device.ppi < 0) device.ppi = 0;
       device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
       device.serverPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.serverPort.getText()));
       // 自定义分辨率

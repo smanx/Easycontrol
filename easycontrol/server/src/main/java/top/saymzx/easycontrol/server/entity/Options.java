@@ -14,6 +14,8 @@ public final class Options {
   public static boolean supportH265 = true;
   public static boolean supportOpus = true;
   public static String startApp = "";
+  // 自定义虚拟屏 PPI（density），0 表示使用被控端真实屏幕的 density
+  public static int ppi = 0;
 
   public static void parse(String... args) {
     for (String arg : args) {
@@ -51,6 +53,9 @@ public final class Options {
           break;
         case "startApp":
           startApp = value;
+          break;
+        case "ppi":
+          ppi = Integer.parseInt(value);
           break;
       }
     }

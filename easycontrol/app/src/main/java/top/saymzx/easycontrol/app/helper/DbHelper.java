@@ -14,8 +14,8 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
-  // 升到 25：回退扩展屏功能时，已发布版本用过 v24，版本不能倒退（否则 onDowngrade 抛异常）
-  private static final int version = 25;
+  // 升到 26：新增 ppi 列（单应用投屏自定义 PPI）
+  private static final int version = 26;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -31,6 +31,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("name text,");
     stringBuilder.append("address text,");
     stringBuilder.append("startApp text,");
+    stringBuilder.append("ppi integer,");
     stringBuilder.append("adbPort integer,");
     stringBuilder.append("serverPort integer,");
     stringBuilder.append("listenClip integer,");
@@ -128,6 +129,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("name", device.name);
     values.put("address", device.address);
     values.put("startApp", device.startApp);
+    values.put("ppi", device.ppi);
     values.put("adbPort", device.adbPort);
     values.put("serverPort", device.serverPort);
     values.put("listenClip", device.listenClip ? 1 : 0);
@@ -177,6 +179,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "startApp": {
           device.startApp = cursor.getString(i);
+          break;
+        }
+        case "ppi": {
+          device.ppi = cursor.getInt(i);
           break;
         }
         case "adbPort": {
