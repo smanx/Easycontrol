@@ -1,92 +1,47 @@
 package top.saymzx.easycontrol.app.client.tools;
 
-import android.os.Build;
-import android.os.Handler;
-import android.os.HandlerThread;
-import android.util.Pair;
 import android.view.Surface;
 
-import java.nio.ByteBuffer;
-
 import top.saymzx.easycontrol.app.client.Client;
-import top.saymzx.easycontrol.app.client.decode.AudioDecode;
-import top.saymzx.easycontrol.app.client.decode.VideoDecode;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.scrcpy.ScrcpyPlayer;
 
+/**
+ * scrcpy 播放器适配层：用 ScrcpyPlayer 替代旧的解码流程，保持对外的 close 接口。
+ */
 public class ClientPlayer {
   private boolean isClose = false;
-  private final ClientController clientController;
-  private final ClientStream clientStream;
-  private final Thread mainStreamInThread = new Thread(this::mainStreamIn);
-  private final Thread videoStreamInThread = new Thread(this::videoStreamIn);
-  private Handler playHandler = null;
-  private final HandlerThread playHandlerThread = new HandlerThread("easycontrol_play", Thread.MAX_PRIORITY);
-  private static final int AUDIO_EVENT = 1;
-  private static final int CLIPBOARD_EVENT = 2;
-  private static final int CHANGE_SIZE_EVENT = 3;
+  private ScrcpyPlayer scrcpyPlayer;
 
   public ClientPlayer(String uuid, ClientStream clientStream) {
-    clientController = Client.getClientController(uuid);
-    this.clientStream = clientStream;
-    if (clientController == null) return;
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      playHandlerThread.start();
-      playHandler = new Handler(playHandlerThread.getLooper());
+    if (clientStream == null || clientStream.getScrcpyStream() == null) {
+      scrcpyPlayer = null;
+      return;
     }
-    mainStreamInThread.start();
-    videoStreamInThread.start();
-  }
-
-  private void mainStreamIn() {
-    AudioDecode audioDecode = null;
-    boolean useOpus = true;
+    ClientController controller = Client.getClientController(uuid);
+    if (controller == null) {
+      scrcpyPlayer = null;
+      return;
+    }
     try {
-      if (clientStream.readByteFromMain() == 1) useOpus = clientStream.readByteFromMain() == 1;
-      // 循环处理报文
-      while (!Thread.interrupted()) {
-        switch (clientStream.readByteFromMain()) {
-          case AUDIO_EVENT:
-            ByteBuffer audioFrame = clientStream.readFrameFromMain();
-            if (audioDecode != null) audioDecode.decodeIn(audioFrame);
-            else audioDecode = new AudioDecode(useOpus, audioFrame, playHandler);
-            break;
-          case CLIPBOARD_EVENT:
-            clientController.handleAction("setClipBoard", clientStream.readByteArrayFromMain(clientStream.readIntFromMain()), 0);
-            break;
-          case CHANGE_SIZE_EVENT:
-            clientController.handleAction("updateVideoSize", clientStream.readByteArrayFromMain(8), 0);
-            break;
-        }
+      // 注入视频尺寸：驱动触摸坐标换算与画面缩放（scrcpy 方案无 updateVideoSize 消息）
+      controller.setScrcpyVideoSize(clientStream.getScrcpyStream().videoWidth, clientStream.getScrcpyStream().videoHeight);
+      Surface surface = new Surface(controller.getTextureView().getSurfaceTexture());
+      scrcpyPlayer = new ScrcpyPlayer(clientStream.getScrcpyStream(), surface, controller.getDevice().isAudio, uuid);
+      // 单应用投屏：连接后通过 control 消息启动指定应用
+      String pkg = clientStream.getScrcpyStream().startAppPackage;
+      if (pkg != null && !pkg.isEmpty()) {
+        scrcpyPlayer.sendControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(pkg));
       }
-    } catch (InterruptedException ignored) {
     } catch (Exception e) {
-      PublicTools.logToast("player", e.toString(), false);
-    } finally {
-      if (audioDecode != null) audioDecode.release();
-    }
-  }
-
-  private void videoStreamIn() {
-    VideoDecode videoDecode = null;
-    try {
-      boolean useH265 = clientStream.readByteFromVideo() == 1;
-      Pair<Integer, Integer> videoSize = new Pair<>(clientStream.readIntFromVideo(), clientStream.readIntFromVideo());
-      Surface surface = new Surface(clientController.getTextureView().getSurfaceTexture());
-      ByteBuffer csd0 = clientStream.readFrameFromVideo();
-      ByteBuffer csd1 = useH265 ? null : clientStream.readFrameFromVideo();
-      videoDecode = new VideoDecode(videoSize, surface, csd0, csd1, playHandler);
-      while (!Thread.interrupted()) videoDecode.decodeIn(clientStream.readFrameFromVideo());
-    } catch (Exception ignored) {
-    } finally {
-      if (videoDecode != null) videoDecode.release();
+      PublicTools.logToast("player", "scrcpy: " + e.getMessage(), false);
+      scrcpyPlayer = null;
     }
   }
 
   public void close() {
     if (isClose) return;
     isClose = true;
-    mainStreamInThread.interrupt();
-    videoStreamInThread.interrupt();
-    playHandlerThread.interrupt();
+    if (scrcpyPlayer != null) scrcpyPlayer.close();
   }
 }

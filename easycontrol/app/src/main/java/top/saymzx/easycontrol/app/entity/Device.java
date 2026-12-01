@@ -16,7 +16,8 @@ public class Device {
   public int serverPort = 25166;
   public boolean listenClip=true;
   public boolean isAudio = false;
-  public int maxSize = 1600;
+  // 画面最大边长（控制清晰度）：0 = 跟随分辨率（scrcpy max_size=0，不缩放）
+  public int maxSize = 0;
   public int maxFps = 60;
   public int maxVideoBit = 4;
   public boolean useH265 = true;

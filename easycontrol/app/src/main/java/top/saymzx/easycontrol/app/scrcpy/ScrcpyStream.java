@@ -1,0 +1,167 @@
+package top.saymzx.easycontrol.app.scrcpy;
+
+import top.saymzx.easycontrol.app.BuildConfig;
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.adb.Adb;
+import top.saymzx.easycontrol.app.buffer.BufferStream;
+import top.saymzx.easycontrol.app.client.tools.AdbTools;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.Device;
+
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+
+/**
+ * scrcpy 串流连接层：推送并启动 scrcpy-server v5.0.1，连接 video/audio/control 三个 localabstract socket。
+ * 使用 scid=-1 简化模式（socket 名固定 "scrcpy"），tunnel_forward=true（server 端 LocalServerSocket accept）。
+ */
+public class ScrcpyStream {
+  private static final String SERVER_VERSION = "5.0.1";
+  private static final String SERVER_NAME = "scrcpy_server";
+  // scid=-1 时 socket 名固定为 "scrcpy"
+  private static final String SOCKET_NAME = "scrcpy";
+
+  private final Adb adb;
+  private final BufferStream serverShell;
+  public final BufferStream videoStream;
+  public final BufferStream audioStream;
+  public final BufferStream controlStream;
+  public final int videoWidth;
+  public final int videoHeight;
+  public final int videoCodecId;
+  public final int audioCodecId;
+
+  public boolean isClosed = false;
+  public final String startAppPackage;
+
+  public ScrcpyStream(Device device, boolean withAudio) throws Exception {
+    adb = AdbTools.connectADB(device);
+    String remotePath = "/data/local/tmp/" + SERVER_NAME + ".jar";
+
+    // 1. 推送 server jar（每次强制推送，保证版本一致）
+    InputStream jar = AppData.applicationContext.getResources().openRawResource(R.raw.scrcpy_server);
+    adb.pushFile(jar, remotePath, null);
+
+    // 2. 计算 max_size（长边）。
+    //    maxSize == 0 表示“跟随分辨率”：直接传 max_size=0 给 scrcpy（不缩放，视频尺寸等于捕获分辨率），
+    //    单应用投屏时即等于虚拟屏分辨率，镜像时等于被控端主屏分辨率。
+    //    非 0 时：若单应用投屏启用了自定义分辨率，max_size 不得小于其长边，
+    //    否则 scrcpy 会按 max_size 把视频（及虚拟屏输出）缩小，导致自定义分辨率不生效。
+    int maxSize = device.maxSize;
+    if (maxSize != 0
+      && !"".equals(device.startApp == null ? "" : device.startApp)
+      && device.customResolutionOnConnect
+      && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
+      maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
+    }
+
+    // 3. 启动 server（后台，不等待结束）
+    String singleApp = device.startApp == null ? "" : device.startApp;
+    startAppPackage = singleApp;
+    StringBuilder cmd = new StringBuilder();
+    cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
+       .append(SERVER_VERSION).append(" ")
+       .append("scid=-1 ")
+       .append("tunnel_forward=true ")
+       .append("video=true ")
+       .append("audio=").append(withAudio).append(" ")
+       .append("control=true ")
+       .append("max_size=").append(maxSize).append(" ")
+       .append("video_bit_rate=").append(device.maxVideoBit * 1000000L).append(" ")
+       .append("max_fps=").append(device.maxFps).append(" ")
+       .append("video_codec=h264 ")
+       // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
+       .append("audio_codec=raw ")
+       // 关键帧间隔从默认 10s 缩短到 2s：偶发解码错误/旋转后能更快用新关键帧恢复，
+       // 减少花屏持续时间。server 已硬编码 KEY_LATENCY=1/KEY_PRIORITY=0，无需重复设置。
+       .append("video_codec_options=i-frame-interval=2 ")
+       .append("clipboard_autosync=false ")
+       .append("cleanup=false ")
+       .append("send_device_meta=true ")
+       .append("send_frame_meta=true ")
+       .append("send_dummy_byte=false ");
+    if (!singleApp.isEmpty()) {
+      // 单应用投屏：新建虚拟显示。
+      // 若启用了「连接时修改分辨率」，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
+      // 自定义 PPI 通过 /dpi 附加。应用在连接后通过 TYPE_START_APP 控制消息启动。
+      int dpi = device.ppi > 0 ? device.ppi : 0;
+      StringBuilder nd = new StringBuilder("new_display=");
+      if (device.customResolutionOnConnect && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
+        nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
+      }
+      if (dpi > 0) nd.append('/').append(dpi);
+      cmd.append(nd).append(" ");
+    }
+    // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
+    serverShell = adb.getShell();
+    serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
+
+    // 4. 等待 server 起来并接受三个连接（LocalServerSocket accept 顺序：video, audio, control）
+    // 注意：ADB 的 localabstract 连接是主控端主动连，对应 server 的 accept
+    Thread.sleep(300);
+    videoStream = connectWithRetry();
+    byte[] dummy = new byte[1];
+    if (sendDummyByte) videoStream.readByteArray(1); // 握手探测字节（若开启）
+
+    audioStream = withAudio ? connectWithRetry() : null;
+    if (audioStream != null && sendDummyByte) audioStream.readByteArray(1);
+
+    controlStream = connectWithRetry();
+    if (sendDummyByte) controlStream.readByteArray(1);
+
+    // 5. 读设备元信息：64 字节设备名（UTF-8，0 填充）
+    byte[] deviceName = videoStream.readByteArray(64).array();
+
+    // 6. 读视频流头：4 字节 codec id
+    ByteBuffer codecHeader = readIntBytes(videoStream, 4);
+    videoCodecId = codecHeader.getInt();
+
+    // 7. 读视频 session meta：8 字节 flags+? —— 实际是 [int flags][int width][int height]
+    ByteBuffer sessionMeta = readIntBytes(videoStream, 12);
+    sessionMeta.getInt(); // flags
+    videoWidth = sessionMeta.getInt();
+    videoHeight = sessionMeta.getInt();
+
+    // 8. 读音频流头（若启用）
+    if (withAudio) {
+      ByteBuffer audioHeader = readIntBytes(audioStream, 4);
+      audioCodecId = audioHeader.getInt();
+    } else {
+      audioCodecId = 0;
+    }
+  }
+
+  // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
+  private static final boolean sendDummyByte = false;
+
+  private BufferStream connectWithRetry() throws Exception {
+    Exception last = null;
+    for (int i = 0; i < 40; i++) {
+      try {
+        BufferStream stream = adb.localSocketForward(SOCKET_NAME);
+        if (stream != null && !stream.isClosed()) return stream;
+      } catch (Exception e) {
+        last = e;
+      }
+      Thread.sleep(150);
+    }
+    throw new Exception("connect scrcpy server failed", last);
+  }
+
+  private ByteBuffer readIntBytes(BufferStream stream, int size) throws Exception {
+    return stream.readByteArray(size);
+  }
+
+  public void writeControl(ByteBuffer data) throws Exception {
+    if (controlStream != null && !isClosed) controlStream.write(data);
+  }
+
+  public void close() {
+    if (isClosed) return;
+    isClosed = true;
+    if (videoStream != null) videoStream.close();
+    if (audioStream != null) audioStream.close();
+    if (controlStream != null) controlStream.close();
+    if (serverShell != null) serverShell.close();
+  }
+}

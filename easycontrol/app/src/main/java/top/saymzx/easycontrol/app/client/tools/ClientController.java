@@ -170,6 +170,19 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     return textureView;
   }
 
+  public Device getDevice() {
+    return device;
+  }
+
+  // scrcpy 方案：连接成功后注入视频尺寸，驱动触摸坐标换算与画面缩放
+  public void setScrcpyVideoSize(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    this.videoSize = new Pair<>(width, height);
+    this.surfaceSize = new Pair<>(width, height);
+    this.maxSize = new Pair<>(width, height);
+    AppData.uiHandler.post(this::reCalculateTextureViewSize);
+  }
+
   /** 当前视频画面尺寸（即被控设备按方向缩放后的宽高），用于小窗宽度适配。 */
   public Pair<Integer, Integer> getVideoSize() {
     return videoSize;

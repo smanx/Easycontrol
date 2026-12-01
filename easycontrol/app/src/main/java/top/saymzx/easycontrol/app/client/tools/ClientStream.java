@@ -16,6 +16,8 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol;
+import top.saymzx.easycontrol.app.scrcpy.ScrcpyStream;
 
 public class ClientStream {
   private boolean isClose = false;
@@ -30,6 +32,9 @@ public class ClientStream {
   private BufferStream videoBufferStream;
   private BufferStream shell;
   private Thread connectThread = null;
+  // scrcpy 后端
+  private ScrcpyStream scrcpyStream;
+  public ScrcpyStream getScrcpyStream() { return scrcpyStream; }
   private static final String serverName = "/data/local/tmp/easycontrol_server_" + BuildConfig.VERSION_CODE + ".jar";
   private static final boolean supportH265 = DecodecTools.isSupportH265();
   private static final boolean supportOpus = DecodecTools.isSupportOpus();
@@ -51,8 +56,8 @@ public class ClientStream {
     connectThread = new Thread(() -> {
       try {
         adb = AdbTools.connectADB(device);
-        startServer(device);
-        connectServer(device);
+        // ========== scrcpy 后端 ==========
+        scrcpyStream = new ScrcpyStream(device, device.isAudio);
         handle.run(true);
       } catch (Exception e) {
         PublicTools.logToast("stream", e.toString(), true);
@@ -99,10 +104,12 @@ public class ClientStream {
         try {
           if (!mainConn) {
             mainSocket = new Socket();
+            mainSocket.setTcpNoDelay(true);
             mainSocket.connect(inetSocketAddress, timeoutDelay / 2);
             mainConn = true;
           }
           videoSocket = new Socket();
+          videoSocket.setTcpNoDelay(true);
           videoSocket.connect(inetSocketAddress, timeoutDelay / 2);
           mainOutputStream = mainSocket.getOutputStream();
           mainDataInputStream = new DataInputStream(mainSocket.getInputStream());
@@ -151,6 +158,11 @@ public class ClientStream {
     else return mainBufferStream.readInt();
   }
 
+  public long readLongFromMain() throws IOException, InterruptedException {
+    if (connectDirect) return mainDataInputStream.readLong();
+    else return mainBufferStream.readLong();
+  }
+
   public int readIntFromVideo() throws IOException, InterruptedException {
     if (connectDirect) return videoDataInputStream.readInt();
     else return videoBufferStream.readInt();
@@ -184,27 +196,72 @@ public class ClientStream {
     return readByteArrayFromVideo(size);
   }
 
+  // 把旧的 ControlPacket 命令翻译成 scrcpy control 消息
   public void writeToMain(ByteBuffer byteBuffer) throws Exception {
-    if (connectDirect) mainOutputStream.write(byteBuffer.array());
-    else mainBufferStream.write(byteBuffer);
+    if (scrcpyStream == null) return;
+    byteBuffer.rewind();
+    int type = byteBuffer.get() & 0xFF;
+    switch (type) {
+      case 1: { // 触摸：byte action, byte p, float x(0~1), float y(0~1), int offsetTime
+        int action = byteBuffer.get() & 0xFF;
+        long pointerId = byteBuffer.get() & 0xFF;
+        float nx = byteBuffer.getFloat();
+        float ny = byteBuffer.getFloat();
+        int w = scrcpyStream.videoWidth;
+        int h = scrcpyStream.videoHeight;
+        int x = Math.round(nx * w);
+        int y = Math.round(ny * h);
+        float pressure = (action == android.view.MotionEvent.ACTION_UP) ? 0f : 1f;
+        int actionButton = (action == android.view.MotionEvent.ACTION_DOWN
+          || action == android.view.MotionEvent.ACTION_UP)
+          ? android.view.MotionEvent.BUTTON_PRIMARY : 0;
+        scrcpyStream.writeControl(ScrcpyProtocol.injectTouch(action, pointerId, x, y, w, h, pressure, actionButton, 0));
+        break;
+      }
+      case 2: { // 按键：int key, int meta
+        int key = byteBuffer.getInt();
+        int meta = byteBuffer.getInt();
+        int action = android.view.KeyEvent.ACTION_DOWN;
+        scrcpyStream.writeControl(ScrcpyProtocol.injectKeycode(action, key, 0, meta));
+        scrcpyStream.writeControl(ScrcpyProtocol.injectKeycode(android.view.KeyEvent.ACTION_UP, key, 0, meta));
+        break;
+      }
+      case 3: { // 剪切板：int len, bytes
+        int len = byteBuffer.getInt();
+        byte[] data = new byte[len];
+        byteBuffer.get(data);
+        scrcpyStream.writeControl(ScrcpyProtocol.setClipboard(new String(data, java.nio.charset.StandardCharsets.UTF_8), false));
+        break;
+      }
+      case 4: // 心跳：scrcpy 不需要
+        break;
+      case 6: // 旋转
+        scrcpyStream.writeControl(ScrcpyProtocol.rotateDevice());
+        break;
+      case 8: { // 电源：int mode (-1翻转,1唤醒,0锁定)
+        int mode = byteBuffer.getInt();
+        if (mode == 1) scrcpyStream.writeControl(ScrcpyProtocol.setDisplayPower(true));
+        else if (mode == 0) scrcpyStream.writeControl(ScrcpyProtocol.setDisplayPower(false));
+        else {
+          // -1 翻转：用 BACK_OR_SCREEN_ON 近似（电源键语义）
+          scrcpyStream.writeControl(ScrcpyProtocol.backOrScreenOn(android.view.KeyEvent.ACTION_DOWN));
+        }
+        break;
+      }
+      case 7: // 背光：scrcpy 无对应命令，忽略
+      case 5: // 按比例改分辨率：scrcpy 无对应命令
+      case 9: // 指定分辨率：scrcpy 无对应命令
+      default:
+        break;
+    }
   }
 
   public void close() {
     if (isClose) return;
     isClose = true;
-    if (shell != null) PublicTools.logToast("server", new String(shell.readByteArrayBeforeClose().array()), false);
-    if (connectDirect) {
-      try {
-        mainOutputStream.close();
-        videoDataInputStream.close();
-        mainDataInputStream.close();
-        mainSocket.close();
-        videoSocket.close();
-      } catch (Exception ignored) {
-      }
-    } else {
-      mainBufferStream.close();
-      videoBufferStream.close();
+    if (scrcpyStream != null) scrcpyStream.close();
+    if (shell != null) {
+      try { shell.close(); } catch (Exception ignored) { }
     }
   }
 }

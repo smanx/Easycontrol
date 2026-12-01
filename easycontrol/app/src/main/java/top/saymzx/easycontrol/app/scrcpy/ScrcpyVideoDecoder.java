@@ -1,0 +1,148 @@
+package top.saymzx.easycontrol.app.scrcpy;
+
+import android.media.MediaCodec;
+import android.media.MediaFormat;
+import android.os.Build;
+import android.os.Handler;
+import android.view.Surface;
+
+import androidx.annotation.NonNull;
+
+import java.nio.ByteBuffer;
+import java.util.concurrent.LinkedBlockingQueue;
+
+import top.saymzx.easycontrol.app.client.decode.DecodecTools;
+
+/**
+ * scrcpy 视频解码：MediaCodec 硬解 + 零缓冲渲染。
+ * 支持编码重置（旋转/分辨率变化）时用新的尺寸和 csd 重建解码器。
+ */
+public class ScrcpyVideoDecoder {
+  private MediaCodec decodec;
+  private final LinkedBlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
+  private final Surface surface;
+  private final boolean h265;
+  private final Handler playHandler;
+  private int width;
+  private int height;
+  private final Object lock = new Object();
+
+  private final MediaCodec.Callback callback = new MediaCodec.Callback() {
+    @Override
+    public void onInputBufferAvailable(@NonNull MediaCodec codec, int inIndex) {
+      synchronized (lock) {
+        if (codec == decodec) inputQueue.offer(inIndex);
+      }
+    }
+
+    @Override
+    public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
+      try {
+        // 异步 callback 模式下不能调用 dequeueOutputBuffer（会抛 IllegalStateException
+        // 导致本帧永远不渲染 → 黑屏）。接收侧已做单帧槽位丢弃，输出侧直接渲染每帧即可。
+        codec.releaseOutputBuffer(outIndex, true);
+      } catch (IllegalStateException ignored) {
+      }
+    }
+
+    @Override
+    public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) { }
+
+    @Override
+    public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) { }
+  };
+
+  public ScrcpyVideoDecoder(int width, int height, boolean h265, ByteBuffer csd0, ByteBuffer csd1,
+                            Surface surface, Handler playHandler) throws Exception {
+    this.h265 = h265;
+    this.surface = surface;
+    this.playHandler = playHandler;
+    this.width = width;
+    this.height = height;
+    createDecoder(csd0, csd1);
+  }
+
+  private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
+    String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
+    String codecName = DecodecTools.getVideoDecoder(h265);
+    MediaCodec newDecoder = (codecName != null && !codecName.isEmpty())
+      ? MediaCodec.createByCodecName(codecName) : MediaCodec.createDecoderByType(mime);
+
+    MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
+    // scrcpy server 编码端使用 COLOR_RANGE_LIMITED（TV range 16-235），解码端必须匹配，
+    // 否则 YUV→RGB 转换按 FULL range 解析会产生偏色/绿膜。
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+      format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+    if (csd0 != null) format.setByteBuffer("csd-0", csd0);
+    if (csd1 != null) format.setByteBuffer("csd-1", csd1);
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playHandler != null)
+      newDecoder.setCallback(callback, playHandler);
+    else newDecoder.setCallback(callback);
+    newDecoder.configure(format, surface, null, 0);
+    newDecoder.start();
+    synchronized (lock) {
+      inputQueue.clear();
+      decodec = newDecoder;
+    }
+  }
+
+  /**
+   * 编码重置（旋转/分辨率变化）：用新尺寸与新的 csd 重建解码器。
+   */
+  public void reset(int newWidth, int newHeight, ByteBuffer csd0, ByteBuffer csd1) {
+    try {
+      MediaCodec old;
+      synchronized (lock) {
+        old = decodec;
+        decodec = null; // 阻止旧 callback 继续入队
+        inputQueue.clear();
+      }
+      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+      this.width = newWidth;
+      this.height = newHeight;
+      createDecoder(csd0, csd1);
+    } catch (Exception ignored) {
+    }
+  }
+
+  public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+    while (true) {
+      MediaCodec codec;
+      synchronized (lock) {
+        codec = decodec;
+      }
+      if (codec == null) return; // 正在重建，丢弃该帧
+      // 阻塞等待可用输入 buffer（替代 sleep(2) 轮询，消除每帧最多 2ms 的轮询延迟）。
+      // 用带超时的 poll：解码器重建时 decodec 变 null，超时后重新检查即可退出。
+      Integer polled = inputQueue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+      if (polled == null) continue;
+      int inIndex = polled;
+      // 等待期间解码器可能已重建，重新取一次并核对，避免用旧 codec + 新 index
+      synchronized (lock) {
+        if (decodec != codec) return;
+      }
+      try {
+        ByteBuffer in = codec.getInputBuffer(inIndex);
+        if (in == null) continue;
+        int size = data.remaining();
+        in.clear();
+        in.put(data);
+        codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
+        return;
+      } catch (IllegalStateException ignored) {
+        return;
+      }
+    }
+  }
+
+  public void release() {
+    MediaCodec old;
+    synchronized (lock) {
+      old = decodec;
+      decodec = null;
+      inputQueue.clear();
+    }
+    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+  }
+}
