@@ -53,6 +53,12 @@
   <string name="device_address_hint">支持IPv4/v6地址、域名</string>
   <string name="device_start_app">单应用投屏</string>
   <string name="device_start_app_hint">为空则镜像投屏</string>
+  <string name="device_display_mode">投屏模式</string>
+  <string name="device_display_mode_single">单应用（仅投指定应用）</string>
+  <string name="device_display_mode_mirror">完整桌面（扩展屏镜像）</string>
+  <string name="device_display_mode_detail">扩展屏模式可投完整桌面并自定义 PPI，需被控端 Android 11+</string>
+  <string name="device_ppi">PPI (像素密度)</string>
+  <string name="device_ppi_hint">留空用设备默认，如 320；仅扩展屏模式生效</string>
   <string name="device_adb_port">ADB 端口</string>
   <string name="device_server_port">服务端口</string>
 

@@ -41,11 +41,14 @@ public final class Device {
   private static int oldScreenOffTimeout = 60000;
 
   public static void init() throws Exception {
-    // 若启动单个应用则需创建虚拟Dispaly
-    if (!Objects.equals(Options.startApp, "")) {
+    // 单应用投屏 或 完整桌面镜像（扩展屏）模式都需要创建虚拟 Display
+    boolean useVirtualDisplay = !Objects.equals(Options.startApp, "") || Options.displayMode == 1;
+    if (useVirtualDisplay) {
       virtualDisplay = DisplayManager.createVirtualDisplay();
       displayId = virtualDisplay.getDisplay().getDisplayId();
-      startAndMoveAppToVirtualDisplay();
+      // 仅单应用模式（非镜像）需要启动并移动指定 App 到虚拟屏；
+      // 完整桌面镜像模式下镜像的是主屏内容，忽略 startApp
+      if (Options.displayMode != 1 && !Objects.equals(Options.startApp, "")) startAndMoveAppToVirtualDisplay();
       needReset = true;
     }
     getRealSize();

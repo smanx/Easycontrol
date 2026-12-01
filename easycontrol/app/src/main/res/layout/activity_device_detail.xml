@@ -132,6 +132,25 @@
           android:textColorHint="@color/onCardBackgroundSecond"
           android:textSize="@dimen/smallFont" />
 
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="6dp"
+          android:text="@string/device_ppi"
+          android:textColor="@color/onCardBackground"
+          android:textSize="@dimen/middleFont" />
+
+        <EditText
+          android:id="@+id/ppi"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:digits="0123456789"
+          android:hint="@string/device_ppi_hint"
+          android:inputType="number"
+          android:textColor="@color/onCardBackground"
+          android:textColorHint="@color/onCardBackgroundSecond"
+          android:textSize="@dimen/smallFont" />
+
         <LinearLayout
           android:layout_width="match_parent"
           android:layout_height="wrap_content"

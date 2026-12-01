@@ -63,6 +63,7 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.name.setText(device.name);
     activityDeviceDetailBinding.address.setText(device.address);
     activityDeviceDetailBinding.startApp.setText(device.startApp);
+    activityDeviceDetailBinding.ppi.setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
     activityDeviceDetailBinding.serverPort.setText(String.valueOf(device.serverPort));
     activityDeviceDetailBinding.customResolution.setVisibility(device.customResolutionOnConnect ? View.VISIBLE : View.GONE);
@@ -70,6 +71,8 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.customResolutionHeight.setText(String.valueOf(device.customResolutionHeight));
     // 连接时操作
     activityDeviceDetailBinding.layoutOnConnect.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+    // 投屏模式：开=完整桌面镜像（扩展屏），关=单应用
+    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_display_mode_mirror), getString(R.string.device_display_mode_detail), device.displayMode == 1, isChecked -> device.displayMode = isChecked ? 1 : 0).getRoot(), 0);
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_custom_resolution_on_connect), getString(R.string.device_custom_resolution_on_connect_detail), device.customResolutionOnConnect, isChecked -> activityDeviceDetailBinding.customResolution.setVisibility(isChecked ? View.VISIBLE : View.GONE)).getRoot(), 0);
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_wake_on_connect), getString(R.string.device_wake_on_connect_detail), device.wakeOnConnect, isChecked -> device.wakeOnConnect = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_light_off_on_connect), getString(R.string.device_light_off_on_connect_detail), device.lightOffOnConnect, isChecked -> device.lightOffOnConnect = isChecked).getRoot());
@@ -116,6 +119,14 @@ public class DeviceDetailActivity extends Activity {
       device.name = name;
       device.address = device.isLinkDevice() ? device.uuid : address;
       device.startApp = String.valueOf(activityDeviceDetailBinding.startApp.getText());
+      // 自定义 PPI：留空或非法则用默认(0)
+      String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
+      try {
+        device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr);
+      } catch (NumberFormatException e) {
+        device.ppi = 0;
+      }
+      if (device.ppi < 0) device.ppi = 0;
       device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
       device.serverPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.serverPort.getText()));
       // 自定义分辨率
