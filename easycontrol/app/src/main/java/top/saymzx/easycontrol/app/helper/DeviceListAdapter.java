@@ -15,6 +15,7 @@ import android.widget.Toast;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Random;
+import java.util.UUID;
 
 import top.saymzx.easycontrol.app.DeviceDetailActivity;
 import top.saymzx.easycontrol.app.R;
@@ -104,6 +105,10 @@ public class DeviceListAdapter extends BaseAdapter {
       intent.putExtra("uuid", device.uuid);
       context.startActivity(intent);
     });
+    itemSetDeviceBinding.buttonClone.setOnClickListener(v -> {
+      dialog.cancel();
+      cloneDevice(device);
+    });
     itemSetDeviceBinding.buttonDelete.setOnClickListener(v -> {
       AppData.dbHelper.delete(device);
       update();
@@ -141,6 +146,15 @@ public class DeviceListAdapter extends BaseAdapter {
       loading.second.cancel();
       Toast.makeText(context, context.getString(result ? R.string.toast_success : R.string.toast_fail), Toast.LENGTH_SHORT).show();
     }));
+  }
+
+  // 克隆设备：复制全部配置，换一个新的 uuid，名称追加“克隆”标识
+  private void cloneDevice(Device device) {
+    Device cloned = device.clone(UUID.randomUUID().toString());
+    cloned.name = device.name + context.getString(R.string.device_clone_suffix);
+    AppData.dbHelper.insert(cloned);
+    update();
+    Toast.makeText(context, context.getString(R.string.toast_success), Toast.LENGTH_SHORT).show();
   }
 
   private void reset(Device device) {

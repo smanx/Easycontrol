@@ -121,6 +121,8 @@
   <string name="set_device_buttons_send">发送</string>
   <string name="set_device_button_recover">恢复</string>
   <string name="set_device_button_delete">删除</string>
+  <string name="set_device_button_clone">克隆</string>
+  <string name="device_clone_suffix"> 克隆</string>
 
   <!-- 加载中模块 -->
   <string name="loading_text">加加加加载中</string>

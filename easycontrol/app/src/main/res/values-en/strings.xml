@@ -120,6 +120,8 @@
   <string name="set_device_buttons_send">Send</string>
   <string name="set_device_button_recover">Recover</string>
   <string name="set_device_button_delete">Delete</string>
+  <string name="set_device_button_clone">Clone</string>
+  <string name="device_clone_suffix"> Clone</string>
 
   <!-- 加载中模块 -->
   <string name="loading_text">Loading</string>

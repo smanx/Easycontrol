@@ -124,7 +124,7 @@
         android:id="@+id/button_change"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="4"
+        android:layout_weight="3"
         android:background="@drawable/background_cron"
         android:backgroundTint="@color/button"
         android:gravity="center"
@@ -150,13 +150,45 @@
       <Space
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="1" />
+        android:layout_weight="0.5" />
+
+      <LinearLayout
+        android:id="@+id/button_clone"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="3"
+        android:background="@drawable/background_cron"
+        android:backgroundTint="@color/button"
+        android:gravity="center"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:text="@string/set_device_button_clone"
+          android:textColor="@color/onButton"
+          android:textSize="@dimen/smallFont" />
+
+        <ImageView
+          android:layout_width="20dp"
+          android:layout_height="20dp"
+          android:layout_gravity="center"
+          android:layout_marginStart="4dp"
+          android:src="@drawable/copy"
+          android:tint="@color/onButton" />
+      </LinearLayout>
+
+      <Space
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="0.5" />
 
       <LinearLayout
         android:id="@+id/button_delete"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="4"
+        android:layout_weight="3"
         android:background="@drawable/background_cron"
         android:backgroundTint="@color/alert"
         android:gravity="center"

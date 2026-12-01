@@ -181,6 +181,15 @@ public class DeviceDetailActivity extends Activity {
 
   // 获取并筛选被控端应用（包名 + 名称），选中后填入单应用输入框
   private void showAppPicker() {
+    // 先把当前输入框的地址/端口同步到 device，避免新建设备时 device.address 仍为空导致连接失败
+    String currentAddress = String.valueOf(activityDeviceDetailBinding.address.getText()).trim();
+    if (!currentAddress.isEmpty()) {
+      device.address = device.isLinkDevice() ? device.uuid : currentAddress;
+      try {
+        device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()).trim());
+      } catch (NumberFormatException ignored) {
+      }
+    }
     Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(this);
     loading.second.show();
     AdbTools.getAppList(device, output -> {
