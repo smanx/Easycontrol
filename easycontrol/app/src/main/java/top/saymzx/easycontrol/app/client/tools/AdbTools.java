@@ -43,12 +43,20 @@ public class AdbTools {
     }).start();
   }
 
-  // 获取被控端所有应用包名（pm list packages），结果通过回调返回
+  // 获取被控端所有应用（包名 + 应用名称），通过 app_process 运行 AppListHelper 反射 PackageManager
   public static void getAppList(Device device, MyInterface.MyFunctionString handle) {
     new Thread(() -> {
       try {
         Adb adb = connectADB(device);
-        String output = adb.runAdbCmd("pm list packages");
+        // 用专用路径每次强制推送，避免投屏时推送的旧版 jar（不含 AppListHelper）被复用导致找不到类
+        String jarPath = "/data/local/tmp/easycontrol_applist_helper.jar";
+        adb.runAdbCmd("rm -f " + jarPath);
+        adb.pushFile(AppData.applicationContext.getResources().openRawResource(top.saymzx.easycontrol.app.R.raw.easycontrol_server), jarPath, null);
+        String resultFile = "/data/local/tmp/easycontrol_applist.txt";
+        adb.runAdbCmd("rm -f " + resultFile);
+        adb.runAdbCmd("app_process -Djava.class.path=" + jarPath + " / top.saymzx.easycontrol.server.helper.AppListHelper");
+        // stdout 会把中文编码成 UTF-16，改从 UTF-8 结果文件读取
+        String output = adb.runAdbCmdUtf8("cat " + resultFile + " 2>/dev/null");
         AppData.uiHandler.post(() -> handle.run(output));
       } catch (Exception e) {
         AppData.uiHandler.post(() -> handle.run(null));

@@ -126,6 +126,17 @@ public class Adb {
     return new String(bufferStream.readByteArrayBeforeClose().array());
   }
 
+  // 以 UTF-8 解码命令输出（用于读取含中文的文本文件）
+  public String runAdbCmdUtf8(String cmd) throws Exception {
+    BufferStream bufferStream = open("shell:" + cmd, true);
+    do {
+      synchronized (this) {
+        wait();
+      }
+    } while (!bufferStream.isClosed());
+    return new String(bufferStream.readByteArrayBeforeClose().array(), java.nio.charset.StandardCharsets.UTF_8);
+  }
+
   public BufferStream getShell() throws InterruptedException {
     return open("shell:", true);
   }

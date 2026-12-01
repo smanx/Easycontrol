@@ -19,6 +19,8 @@ import android.text.Editable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
@@ -177,7 +179,7 @@ public class DeviceDetailActivity extends Activity {
     }).start();
   }
 
-  // 获取并筛选被控端应用包名，选中后填入单应用输入框
+  // 获取并筛选被控端应用（包名 + 名称），选中后填入单应用输入框
   private void showAppPicker() {
     Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(this);
     loading.second.show();
@@ -187,31 +189,51 @@ public class DeviceDetailActivity extends Activity {
         Toast.makeText(this, getString(R.string.toast_get_apps_fail), Toast.LENGTH_SHORT).show();
         return;
       }
-      // 解析 pm list packages 输出：每行 "package:xxx"，取包名并排序
-      ArrayList<String> allApps = new ArrayList<>();
+      // 解析 AppListHelper 输出：每行 "APP|包名|应用名称"
+      ArrayList<String> packages = new ArrayList<>();
+      HashMap<String, String> nameOfPkg = new HashMap<>();
+      String errLine = null;
       for (String line : output.split("\\r?\\n")) {
         String trimmed = line.trim();
-        if (trimmed.startsWith("package:")) {
-          String pkg = trimmed.substring("package:".length()).trim();
-          if (!pkg.isEmpty()) allApps.add(pkg);
-        }
+        if (trimmed.startsWith("ERR|")) { errLine = trimmed.substring(4); continue; }
+        if (!trimmed.startsWith("APP|")) continue;
+        String[] parts = trimmed.split("\\|", 3);
+        if (parts.length < 2) continue;
+        String pkg = parts[1].trim();
+        if (pkg.isEmpty()) continue;
+        String name = parts.length >= 3 ? parts[2].trim() : "";
+        if (!packages.contains(pkg)) packages.add(pkg);
+        nameOfPkg.put(pkg, name);
       }
-      Collections.sort(allApps);
-      if (allApps.isEmpty()) {
-        Toast.makeText(this, getString(R.string.toast_get_apps_empty), Toast.LENGTH_SHORT).show();
+      Collections.sort(packages);
+      if (packages.isEmpty()) {
+        if (errLine != null && !errLine.isEmpty())
+          Toast.makeText(this, "获取失败: " + errLine, Toast.LENGTH_LONG).show();
+        else
+          Toast.makeText(this, getString(R.string.toast_get_apps_empty), Toast.LENGTH_SHORT).show();
         return;
       }
-      showAppPickerDialog(allApps);
+      showAppPickerDialog(packages, nameOfPkg);
     });
   }
 
-  private void showAppPickerDialog(ArrayList<String> allApps) {
+  private void showAppPickerDialog(ArrayList<String> packages, Map<String, String> nameOfPkg) {
     ItemAppListBinding view = ItemAppListBinding.inflate(LayoutInflater.from(this));
     Dialog dialog = ViewTools.createDialog(this, true, view.getRoot());
-    ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>(allApps));
+
+    // 列表项显示文本 -> 包名，用于选中时回填
+    final Map<String, String> pkgOfLabel = new HashMap<>();
+    ArrayList<String> labels = new ArrayList<>();
+    for (String pkg : packages) {
+      String name = nameOfPkg.get(pkg);
+      String label = (name == null || name.isEmpty()) ? pkg : name + "  (" + pkg + ")";
+      pkgOfLabel.put(label, pkg);
+      labels.add(label);
+    }
+    ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels);
     view.appList.setAdapter(adapter);
 
-    // 模糊匹配：输入关键字实时过滤
+    // 模糊匹配：名称或包名任一包含关键字即可
     view.appSearch.addTextChangedListener(new TextWatcher() {
       @Override
       public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -219,9 +241,18 @@ public class DeviceDetailActivity extends Activity {
       @Override
       public void onTextChanged(CharSequence s, int start, int before, int count) {
         String keyword = s.toString().trim().toLowerCase();
+        pkgOfLabel.clear();
         ArrayList<String> filtered = new ArrayList<>();
-        for (String pkg : allApps) {
-          if (keyword.isEmpty() || pkg.toLowerCase().contains(keyword)) filtered.add(pkg);
+        for (String pkg : packages) {
+          String name = nameOfPkg.get(pkg);
+          boolean match = keyword.isEmpty()
+            || pkg.toLowerCase().contains(keyword)
+            || (name != null && name.toLowerCase().contains(keyword));
+          if (match) {
+            String label = (name == null || name.isEmpty()) ? pkg : name + "  (" + pkg + ")";
+            pkgOfLabel.put(label, pkg);
+            filtered.add(label);
+          }
         }
         adapter.clear();
         adapter.addAll(filtered);
@@ -233,10 +264,11 @@ public class DeviceDetailActivity extends Activity {
       public void afterTextChanged(Editable s) { }
     });
 
-    // 选中应用：填入单应用输入框并关闭
+    // 选中应用：回填包名到单应用输入框并关闭
     view.appList.setOnItemClickListener((parent, itemView, position, id) -> {
-      String selected = adapter.getItem(position);
-      activityDeviceDetailBinding.startApp.setText(selected);
+      String label = adapter.getItem(position);
+      String pkg = pkgOfLabel.get(label);
+      if (pkg != null) activityDeviceDetailBinding.startApp.setText(pkg);
       dialog.cancel();
     });
 
