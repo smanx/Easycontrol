@@ -248,7 +248,14 @@ public class ClientStream {
         }
         break;
       }
-      case 7: // 背光：scrcpy 无对应命令，忽略
+      case 7: { // 背光：byte mode（Display.STATE_UNKNOWN=0 关屏 / STATE_OFF=1 / STATE_ON=2 亮屏）
+        int mode = byteBuffer.get() & 0xFF;
+        // scrcpy 用 setDisplayPower(on/off) 控制被控端物理屏电源（内部走 SurfaceControl.setDisplayPowerMode）。
+        // 旧版 CREATE_LIGHT_EVENT：关背光发 STATE_UNKNOWN(0)、亮屏发 STATE_ON(2)。
+        // 映射到 scrcpy：0/1 → 熄屏(false)，2 → 亮屏(true)。
+        scrcpyStream.writeControl(ScrcpyProtocol.setDisplayPower(mode == 2));
+        break;
+      }
       case 5: // 按比例改分辨率：scrcpy 无对应命令
       case 9: // 指定分辨率：scrcpy 无对应命令
       default:
