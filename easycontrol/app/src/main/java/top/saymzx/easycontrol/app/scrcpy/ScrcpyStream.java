@@ -95,7 +95,17 @@ public class ScrcpyStream {
        // 减少花屏持续时间。server 已硬编码 KEY_LATENCY=1/KEY_PRIORITY=0，无需重复设置。
        .append("video_codec_options=i-frame-interval=2 ")
        .append("clipboard_autosync=false ")
-       .append("cleanup=false ")
+       // cleanup=true：scrcpy 自带 cleanUp 在退出时执行电源/设置恢复
+       .append("cleanup=true ")
+       // 断开时锁定：传官方 power_off_on_close=true，让 server 的 cleanUp 在退出时主动熄屏。
+       // 关键：cleanUp 里 powerOffScreen 分支优先于 restoreDisplayPower（连接时关背光注册的恢复亮屏），
+       // 否则单应用投屏断连时 cleanUp 会把屏幕点亮，导致“断开后锁定”失效。
+       .append("power_off_on_close=").append(device.lockOnClose).append(" ")
+       // 根据“连接时关闭背光”配置动态决定 server 启动时是否点亮屏幕（官方 --no-power-on / --power-on）：
+       // 配了关背光 → power_on=false，阻止镜像投屏启动时强制注入 POWER 点亮（否则会“先亮后关”）；
+       // 没配 → power_on=true（官方默认），正常点亮。
+       // 单应用投屏 displayId=NONE 本来就不会点亮，传 false 无副作用。
+       .append("power_on=").append(!device.lightOffOnConnect).append(" ")
        .append("send_device_meta=true ")
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");

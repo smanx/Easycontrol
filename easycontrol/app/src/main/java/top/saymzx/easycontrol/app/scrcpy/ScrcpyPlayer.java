@@ -37,6 +37,8 @@ public class ScrcpyPlayer {
   private Handler audioPlayHandler;
   private final boolean withAudio;
   private final String uuid;
+  // 是否连接时执行了关屏（用于断连时补发亮屏，弥补 scrcpy cleanUp 在 isScreenOn=false 时跳过恢复的缺陷）
+  private final boolean turnScreenOff;
   private volatile boolean closed = false;
 
   private final Thread controlThread;
@@ -110,10 +112,11 @@ public class ScrcpyPlayer {
     });
   }
 
-  public ScrcpyPlayer(ScrcpyStream stream, Surface videoSurface, boolean withAudio, String uuid) throws Exception {
+  public ScrcpyPlayer(ScrcpyStream stream, Surface videoSurface, boolean withAudio, String uuid, boolean turnScreenOff) throws Exception {
     this.stream = stream;
     this.withAudio = withAudio;
     this.uuid = uuid;
+    this.turnScreenOff = turnScreenOff;
     this.currentWidth = stream.videoWidth;
     this.currentHeight = stream.videoHeight;
     playThread = new HandlerThread("scrcpy_play", Thread.MAX_PRIORITY);
@@ -152,6 +155,9 @@ public class ScrcpyPlayer {
     }
     controlThread = startHighPriority(this::controlLoop, "scrcpy-control-out");
 
+    // 对齐 scrcpy 官方 --turn-screen-off：视频流就绪后发一次 SET_DISPLAY_POWER(false)，
+    // server 关屏并注册 cleanUp，退出时自动恢复屏幕（需 cleanup=true）。
+    if (turnScreenOff) sendControl(ScrcpyProtocol.setDisplayPower(false));
     // 请求 server 立即产生关键帧，解决刚连接时花屏（P 帧缺少参考帧）
     sendControl(ScrcpyProtocol.resetVideo());
   }
@@ -304,6 +310,8 @@ public class ScrcpyPlayer {
     synchronized (audioLock) { audioLock.notifyAll(); }
     if (videoDecoder != null) videoDecoder.release();
     if (audioDecoder != null) audioDecoder.release();
+    // 断开时的亮屏/锁屏由 Client.close() 用独立 ADB 连接统一处理（见“断开时操作”配置），
+    // 不在这里通过即将关闭的 control 通道发送，避免时序问题。
     stream.close();
   }
 }

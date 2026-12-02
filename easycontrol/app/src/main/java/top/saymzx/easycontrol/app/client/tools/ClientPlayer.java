@@ -27,7 +27,8 @@ public class ClientPlayer {
       // 注入视频尺寸：驱动触摸坐标换算与画面缩放（scrcpy 方案无 updateVideoSize 消息）
       controller.setScrcpyVideoSize(clientStream.getScrcpyStream().videoWidth, clientStream.getScrcpyStream().videoHeight);
       Surface surface = new Surface(controller.getTextureView().getSurfaceTexture());
-      scrcpyPlayer = new ScrcpyPlayer(clientStream.getScrcpyStream(), surface, controller.getDevice().isAudio, uuid);
+      scrcpyPlayer = new ScrcpyPlayer(clientStream.getScrcpyStream(), surface, controller.getDevice().isAudio, uuid,
+        controller.getDevice().lightOffOnConnect);
       // 单应用投屏：连接后通过 control 消息启动指定应用
       String pkg = clientStream.getScrcpyStream().startAppPackage;
       if (pkg != null && !pkg.isEmpty()) {

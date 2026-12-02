@@ -45,8 +45,12 @@ public class Client {
         clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
         // 运行启动时操作
         if (device.customResolutionOnConnect) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(device.customResolutionWidth, device.customResolutionHeight), 0);
-        if (!isTempDevice && device.wakeOnConnect) clientController.handleAction("buttonWake", null, 0);
-        if (!isTempDevice && device.lightOffOnConnect) clientController.handleAction("buttonLightOff", null, 2000);
+        // “连接时唤醒”与“连接时关闭背光”语义冲突：若选了关背光，就跳过唤醒，
+        // 否则会先亮屏再黑屏（唤醒默认开启）。关屏延迟也去掉，连接后直接熄屏。
+        // 连接时唤醒：关背光（turnScreenOff）已由 ScrcpyPlayer 在视频流就绪后用 scrcpy 原生
+        // SET_DISPLAY_POWER 处理并靠 cleanup 恢复；这里只在不需要关屏时执行唤醒，
+        // 避免“先亮屏再黑屏”。
+        if (!isTempDevice && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
       }
       if (loading.second.isShowing()) loading.second.cancel();
     });
@@ -103,9 +107,21 @@ public class Client {
     // 更新数据库
     if (!isTempDevice) AppData.dbHelper.update(device);
     allClient.remove(device.uuid);
-    // 运行断开时操作
-    if (!isTempDevice && device.lockOnClose) clientController.handleAction("buttonLock", null, 0);
-    else if (!isTempDevice && device.lightOnClose) clientController.handleAction("buttonLight", null, 0);
+    // 运行断开时操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
+    // 之前通过 handleAction 异步 post 到 handler，紧接着就关闭了组件，消息来不及发出去导致失效。
+    if (!isTempDevice) {
+      // 延迟执行：断开瞬间 server cleanUp 会熄屏（power_off_on_close），系统也可能因解锁/媒体路由点亮屏幕，
+      // 这些动作时序不可控。等它们都完成后（约 1.5s）再执行断开时操作，确保是最后一步、不被覆盖。
+      if (device.lockOnClose) {
+        // 断开时锁定：延时后若屏幕还亮着则按电源键熄屏锁定
+        AdbTools.runOnceCmd(device,
+          "sleep 1.5; dumpsys power | grep -q 'mWakefulness=Awake' && input keyevent 26", ignored -> { });
+      } else if (device.lightOnClose) {
+        // 断开时恢复背光：延时后若屏幕已灭（Asleep/Doze）则按电源键点亮
+        AdbTools.runOnceCmd(device,
+          "sleep 1.5; dumpsys power | grep -Eq 'mWakefulness=(Asleep|Dozing)' && input keyevent 26", ignored -> { });
+      }
+    }
     // 关闭组件
     if (clientPlayer != null) clientPlayer.close();
     if (clientController != null) clientController.close();
