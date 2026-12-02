@@ -41,6 +41,28 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   private final MyInterface.MyFunction handle;
   private final TextureView textureView = new TextureView(AppData.applicationContext);
   private SurfaceTexture surfaceTexture;
+  // 投屏性能信息（FPS/速率/分辨率），由全屏/小窗的按钮弹框订阅显示
+  private long fpsFrameCount = 0;
+  private long fpsLastTime = 0;
+  private int lastFps = 0;
+  private double lastMbps = 0;
+  private java.lang.ref.WeakReference<android.widget.TextView> perfTextViewRef;
+
+  // 网络传输速率（Mbps），由 ScrcpyPlayer 每秒更新
+  public void setBitrate(double mbps) {
+    lastMbps = mbps;
+    updatePerfText();
+  }
+
+  // 按钮弹框注册一个 TextView 来显示性能信息
+  public void registerPerfTextView(android.widget.TextView tv) {
+    perfTextViewRef = new java.lang.ref.WeakReference<>(tv);
+    updatePerfText();
+  }
+
+  public void unregisterPerfTextView(android.widget.TextView tv) {
+    if (perfTextViewRef != null && perfTextViewRef.get() == tv) perfTextViewRef = null;
+  }
 
   private SmallView smallView;
   private MiniView miniView;
@@ -180,6 +202,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     this.videoSize = new Pair<>(width, height);
     this.surfaceSize = new Pair<>(width, height);
     this.maxSize = new Pair<>(width, height);
+    updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
   }
 
@@ -190,6 +213,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     if (videoSize != null && videoSize.first == width && videoSize.second == height) return;
     this.videoSize = new Pair<>(width, height);
     if (surfaceSize == null) this.surfaceSize = new Pair<>(width, height);
+    updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
   }
 
@@ -271,6 +295,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   public void close() {
     hide();
     mainThread.quitSafely();
+    if (perfTextViewRef != null) perfTextViewRef.clear();
     if (surfaceTexture != null) surfaceTexture.release();
   }
 
@@ -453,6 +478,28 @@ public class ClientController implements TextureView.SurfaceTextureListener {
 
   @Override
   public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surfaceTexture) {
+    // 每渲染一帧统计一次 FPS（用当前显示帧率反映流畅度）
+    fpsFrameCount++;
+    long now = System.currentTimeMillis();
+    if (fpsLastTime == 0) fpsLastTime = now;
+    long elapsed = now - fpsLastTime;
+    if (elapsed >= 1000) {
+      lastFps = (int) (fpsFrameCount * 1000 / elapsed);
+      fpsFrameCount = 0;
+      fpsLastTime = now;
+      updatePerfText();
+    }
+  }
+
+  // 组装性能信息文本（帧率 + 速率 + 分辨率），更新到已注册的 TextView
+  private void updatePerfText() {
+    android.widget.TextView tv = perfTextViewRef == null ? null : perfTextViewRef.get();
+    if (tv == null) return;
+    StringBuilder sb = new StringBuilder();
+    sb.append("FPS: ").append(lastFps).append("  ");
+    sb.append(String.format(java.util.Locale.US, "%.2f", lastMbps)).append("Mbps");
+    if (videoSize != null) sb.append('\n').append(videoSize.first).append('x').append(videoSize.second);
+    AppData.uiHandler.post(() -> tv.setText(sb.toString()));
   }
 
 }

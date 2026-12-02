@@ -41,6 +41,12 @@ public class ScrcpyPlayer {
   private final boolean turnScreenOff;
   private volatile boolean closed = false;
 
+  // 网络传输速率统计：接收线程累加视频字节数，每秒算一次 Mbps
+  private final java.util.concurrent.atomic.AtomicLong videoBytes = new java.util.concurrent.atomic.AtomicLong();
+  private volatile long bitrateLastTime = 0;
+  private volatile double lastMbps = 0;
+  private final Thread bitrateThread;
+
   private final Thread controlThread;
 
   // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
@@ -172,6 +178,8 @@ public class ScrcpyPlayer {
       startHighPriority(this::audioDecodeLoop, "scrcpy-audio-decode");
     }
     controlThread = startHighPriority(this::controlLoop, "scrcpy-control-out");
+    bitrateLastTime = System.currentTimeMillis();
+    bitrateThread = startHighPriority(this::bitrateLoop, "scrcpy-bitrate");
 
     // 对齐 scrcpy 官方 --turn-screen-off：视频流就绪后发一次 SET_DISPLAY_POWER(false)，
     // server 关屏并注册 cleanUp，退出时自动恢复屏幕（需 cleanup=true）。
@@ -201,6 +209,8 @@ public class ScrcpyPlayer {
           }
           continue;
         }
+        // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
+        videoBytes.addAndGet(f.data.length + 12L);
         // 关键：不丢弃中间帧，按序入队。H.264 的 P 帧依赖前面的参考帧，
         // 丢弃中间帧会导致解码器参考链断裂 → 花屏（浏览器滚动时全是 P 帧，必然花屏）。
         // 用带超时的 put，队列满时短暂阻塞形成背压（硬解正常时不会发生），close 时可退出。
@@ -314,6 +324,30 @@ public class ScrcpyPlayer {
         ByteBuffer data = controlQueue.take();
         stream.writeControl(data);
       }
+    } catch (Exception ignored) {
+    }
+  }
+
+  // 每秒计算一次实际传输速率（Mbps）并回调给 UI 显示
+  private void bitrateLoop() {
+    try {
+      while (!closed && !Thread.interrupted()) {
+        Thread.sleep(1000);
+        if (closed) break;
+        long now = System.currentTimeMillis();
+        long bytes = videoBytes.getAndSet(0);
+        long elapsed = now - bitrateLastTime;
+        bitrateLastTime = now;
+        if (elapsed <= 0) continue;
+        // Mbps = (bytes × 8 bits) / (elapsed ms / 1000) / 1e6 = bytes × 8 / elapsed / 1000
+        lastMbps = bytes * 8.0 / elapsed / 1000.0;
+        final double mbps = lastMbps;
+        AppData.uiHandler.post(() -> {
+          ClientController cc = Client.getClientController(uuid);
+          if (cc != null) cc.setBitrate(mbps);
+        });
+      }
+    } catch (InterruptedException ignored) {
     } catch (Exception ignored) {
     }
   }

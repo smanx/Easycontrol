@@ -36,6 +36,7 @@ public class SmallView extends ViewOutlineProvider {
   private ClientController clientController;
   private boolean isShow = false;
   private boolean light = true;
+  private android.widget.TextView perfTextView;
 
   // 宽度适配 / 大小还原
   private boolean widthFitApplied = false;
@@ -92,6 +93,17 @@ public class SmallView extends ViewOutlineProvider {
     // 显示
     AppData.windowManager.addView(smallView.getRoot(), smallViewParams);
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
+    // 在按钮弹框里显示 FPS/分辨率
+    perfTextView = new android.widget.TextView(AppData.applicationContext);
+    perfTextView.setTextColor(AppData.applicationContext.getResources().getColor(top.saymzx.easycontrol.app.R.color.onBackground));
+    perfTextView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+    perfTextView.setGravity(android.view.Gravity.CENTER);
+    int pad = PublicTools.dp2px(4f);
+    perfTextView.setPadding(pad, pad, pad, pad);
+    smallView.barView.addView(perfTextView, 0, new android.widget.LinearLayout.LayoutParams(
+      android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+      android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+    clientController.registerPerfTextView(perfTextView);
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
     isShow = true;
   }
@@ -99,6 +111,7 @@ public class SmallView extends ViewOutlineProvider {
   public void hide() {
     if (device == null || clientController == null) return;
     try {
+      if (perfTextView != null) clientController.unregisterPerfTextView(perfTextView);
       smallView.textureViewLayout.removeView(clientController.getTextureView());
       AppData.windowManager.removeView(smallView.getRoot());
       isShow = false;

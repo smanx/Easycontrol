@@ -33,6 +33,7 @@ public class FullActivity extends Activity implements SensorEventListener {
   private ActivityFullBinding activityFullBinding;
   private boolean autoRotate;
   private boolean light = true;
+  private android.widget.TextView perfTextView;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -62,6 +63,17 @@ public class FullActivity extends Activity implements SensorEventListener {
     // 更新textureView
     activityFullBinding.textureViewLayout.addView(clientController.getTextureView(), 0);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
+    // 在按钮弹框里显示 FPS/分辨率
+    perfTextView = new android.widget.TextView(this);
+    perfTextView.setTextColor(getResources().getColor(top.saymzx.easycontrol.app.R.color.onBackground));
+    perfTextView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
+    perfTextView.setGravity(android.view.Gravity.CENTER);
+    int pad = PublicTools.dp2px(4f);
+    perfTextView.setPadding(pad, pad, pad, pad);
+    activityFullBinding.barView.addView(perfTextView, 0, new android.widget.LinearLayout.LayoutParams(
+      android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+      android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+    clientController.registerPerfTextView(perfTextView);
     // 页面自动旋转
     AppData.sensorManager.registerListener(this, AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
   }
@@ -99,6 +111,7 @@ public class FullActivity extends Activity implements SensorEventListener {
     if (device == null || clientController == null) return;
     try {
       isClose = true;
+      if (perfTextView != null) clientController.unregisterPerfTextView(perfTextView);
       activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
       finish();
     } catch (Exception ignored) {
