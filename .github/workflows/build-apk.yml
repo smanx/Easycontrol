@@ -38,7 +38,22 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build release APK
-        run: ./gradlew clean assembleRelease --no-daemon
+        run: |
+          # Maven Central 偶发 429 限流（GitHub 共享 IP），重试最多 3 次
+          for i in 1 2 3; do
+            echo "=== Build attempt $i ==="
+            if ./gradlew clean assembleRelease --no-daemon; then
+              echo "Build succeeded on attempt $i"
+              exit 0
+            fi
+            echo "Build failed on attempt $i"
+            if [ "$i" -lt 3 ]; then
+              echo "Waiting 30s before retry..."
+              sleep 30
+            fi
+          done
+          echo "All build attempts failed"
+          exit 1
 
       - name: Sign APK with fixed keystore
         run: |

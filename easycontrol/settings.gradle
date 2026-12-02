@@ -3,6 +3,9 @@ pluginManagement {
     google()
     mavenCentral()
     gradlePluginPortal()
+    // 备用镜像：Maven Central 偶发 429 限流（CI 共享 IP 常见），作为 fallback
+    maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+    maven { url 'https://maven.aliyun.com/repository/public' }
   }
 }
 dependencyResolutionManagement {
@@ -10,6 +13,9 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    // 备用镜像：Maven Central 偶发 429 限流（CI 共享 IP 常见），作为 fallback
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/public' }
   }
 }
 rootProject.name = "Easycontrol"
