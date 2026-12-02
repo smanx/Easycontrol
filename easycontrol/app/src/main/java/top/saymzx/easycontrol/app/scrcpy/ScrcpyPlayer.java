@@ -92,6 +92,9 @@ public class ScrcpyPlayer {
   // 当前解码器尺寸：只在尺寸真正变化时才重建解码器
   private volatile int currentWidth = 0;
   private volatile int currentHeight = 0;
+  // decoder 上次报告的真实输出尺寸（避免 onOutputFormatChanged 反复触发）
+  private volatile int lastOutputWidth = 0;
+  private volatile int lastOutputHeight = 0;
 
   private void onNewSession(int width, int height) {
     if (width <= 0 || height <= 0) return;
@@ -108,7 +111,9 @@ public class ScrcpyPlayer {
     stream.updateVideoSize(width, height);
     AppData.uiHandler.post(() -> {
       ClientController cc = Client.getClientController(uuid);
-      if (cc != null && width > 0 && height > 0) cc.setScrcpyVideoSize(width, height);
+      // 旋转只更新视频比例，不能用 setScrcpyVideoSize（它会把 maxSize 覆盖成视频原始尺寸，
+      // 导致 textureView 按原始尺寸布局、超出全屏容器而被上下裁切）。
+      if (cc != null && width > 0 && height > 0) cc.updateVideoAspect(width, height);
     });
   }
 
@@ -128,6 +133,19 @@ public class ScrcpyPlayer {
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
+    // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），用它校正
+    // textureView 的显示比例，保证画面长边完整、不裁切。
+    videoDecoder.setOnOutputSizeChanged((w, h) -> {
+      if (w <= 0 || h <= 0) return;
+      if (w == lastOutputWidth && h == lastOutputHeight) return;
+      lastOutputWidth = w;
+      lastOutputHeight = h;
+      stream.updateVideoSize(w, h); // 触摸坐标同步用真实尺寸
+      AppData.uiHandler.post(() -> {
+        ClientController cc = Client.getClientController(uuid);
+        if (cc != null) cc.updateVideoAspect(w, h);
+      });
+    });
 
     ScrcpyAudioDecoder tmpAudio = null;
     if (withAudio && stream.audioStream != null) {

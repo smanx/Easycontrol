@@ -26,6 +26,15 @@ public class ScrcpyVideoDecoder {
   private int width;
   private int height;
   private final Object lock = new Object();
+  // 真实输出尺寸回调（MediaCodec 实际输出可能与 session meta 不一致，旋转时尤其明显）
+  public interface OnOutputSizeChanged {
+    void onOutputSizeChanged(int width, int height);
+  }
+  private OnOutputSizeChanged sizeListener;
+
+  public void setOnOutputSizeChanged(OnOutputSizeChanged listener) {
+    this.sizeListener = listener;
+  }
 
   private final MediaCodec.Callback callback = new MediaCodec.Callback() {
     @Override
@@ -49,7 +58,22 @@ public class ScrcpyVideoDecoder {
     public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) { }
 
     @Override
-    public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) { }
+    public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) {
+      int w = format.containsKey(MediaFormat.KEY_WIDTH) ? format.getInteger(MediaFormat.KEY_WIDTH) : -1;
+      int h = format.containsKey(MediaFormat.KEY_HEIGHT) ? format.getInteger(MediaFormat.KEY_HEIGHT) : -1;
+      int rot = format.containsKey(MediaFormat.KEY_ROTATION) ? format.getInteger(MediaFormat.KEY_ROTATION) : 0;
+      int cl = format.containsKey("crop-left") ? format.getInteger("crop-left") : 0;
+      int cr = format.containsKey("crop-right") ? format.getInteger("crop-right") : (w - 1);
+      int ct = format.containsKey("crop-top") ? format.getInteger("crop-top") : 0;
+      int cb = format.containsKey("crop-bottom") ? format.getInteger("crop-bottom") : (h - 1);
+      // 计算真实显示尺寸：crop 区域，rotation 90/270 时宽高互换
+      int dispW = Math.max(1, cr - cl + 1);
+      int dispH = Math.max(1, cb - ct + 1);
+      if (rot == 90 || rot == 270) {
+        int t = dispW; dispW = dispH; dispH = t;
+      }
+      if (sizeListener != null) sizeListener.onOutputSizeChanged(dispW, dispH);
+    }
   };
 
   public ScrcpyVideoDecoder(int width, int height, boolean h265, ByteBuffer csd0, ByteBuffer csd1,

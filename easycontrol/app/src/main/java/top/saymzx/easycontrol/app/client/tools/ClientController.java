@@ -183,6 +183,16 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
   }
 
+  // decoder 真实输出尺寸校正：只更新视频比例，不覆盖全屏/小窗容器已设置的 maxSize，
+  // 保证按容器可用空间 contain 缩放（长边完整显示，不裁切）。
+  public void updateVideoAspect(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    if (videoSize != null && videoSize.first == width && videoSize.second == height) return;
+    this.videoSize = new Pair<>(width, height);
+    if (surfaceSize == null) this.surfaceSize = new Pair<>(width, height);
+    AppData.uiHandler.post(this::reCalculateTextureViewSize);
+  }
+
   /** 当前视频画面尺寸（即被控设备按方向缩放后的宽高），用于小窗宽度适配。 */
   public Pair<Integer, Integer> getVideoSize() {
     return videoSize;
