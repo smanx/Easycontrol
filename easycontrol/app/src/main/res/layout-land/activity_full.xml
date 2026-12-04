@@ -195,17 +195,6 @@
         android:padding="4dp"
         android:src="@drawable/lightbulb_off"
         android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:id="@+id/button_wake"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:contentDescription="@string/wake"
-        android:src="@drawable/refresh"
-        android:tint="@color/onCardBackground" />
     </LinearLayout>
 
   </LinearLayout>

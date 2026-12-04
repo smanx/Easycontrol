@@ -54,30 +54,6 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     updatePerfText();
   }
 
-  /**
-   * 唤醒被控端（供菜单"唤醒"按钮调用）。
-   * 背景：扩展屏投屏时，被控端整机进入 Dozing/Asleep 后，Android 会丢弃注入的 MotionEvent（触摸），
-   * 但 keycode（如返回键）能唤醒设备所以仍有效——表现为"触控失效、返回键可用"。
-   * 由于该 ROM 禁止修改系统设置（screen_off_timeout/stay_awake 均失效），且 scrcpy 协议注入的 WAKEUP
-   * 到虚拟 display 无法唤醒物理设备，因此走独立 ADB 通道执行 input keyevent 224（实测有效）。
-   * 唤醒会点亮主屏，故在"连接时关屏"配置下于唤醒后重新关屏，保持息屏状态不变。
-   */
-  public void wakeDevice() {
-    new Thread(() -> {
-      try {
-        clientStream.runShell("input keyevent 224");
-        Thread.sleep(500);
-        // 保持息屏：若原本配了连接时关屏，唤醒后重新关屏（只关显示面板，不改变 wakefulness）
-        if (device.lightOffOnConnect) {
-          clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_UNKNOWN));
-        }
-        AppData.uiHandler.post(() -> PublicTools.logToast("唤醒", AppData.applicationContext.getString(R.string.toast_success), true));
-      } catch (Exception ignored) {
-        AppData.uiHandler.post(() -> PublicTools.logToast("唤醒", AppData.applicationContext.getString(R.string.toast_fail), true));
-      }
-    }).start();
-  }
-
   // 按钮弹框注册一个 TextView 来显示性能信息
   public void registerPerfTextView(android.widget.TextView tv) {
     perfTextViewRef = new java.lang.ref.WeakReference<>(tv);

@@ -208,10 +208,6 @@ public class SmallView extends ViewOutlineProvider {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
-    smallView.buttonWake.setOnClickListener(v -> {
-      clientController.wakeDevice();
-      changeBarView();
-    });
   }
 
   // 导航栏隐藏

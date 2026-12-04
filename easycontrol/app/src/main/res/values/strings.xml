@@ -140,7 +140,6 @@
   <string name="toast_connect_server">连接被控端失败</string>
   <string name="toast_stream_closed">连接断开</string>
   <string name="toast_float_per">需要悬浮窗权限</string>
-  <string name="wake">唤醒</string>
 
   <!-- 小窗菜单 -->
   <string name="width_fit">宽度适配</string>

@@ -106,6 +106,11 @@ public class ScrcpyStream {
        // 没配 → power_on=true（官方默认），正常点亮。
        // 单应用投屏 displayId=NONE 本来就不会点亮，传 false 无副作用。
        .append("power_on=").append(!device.lightOffOnConnect).append(" ")
+       // 官方 keep-active：server 内部每 4 秒调用 PowerManager.userActivity() 刷新唤醒计时器，
+       // 保持被控端 Awake 使注入的触摸不被丢弃（部分 ROM 如 ColorOS 会在约 9 秒就自动休眠，
+       // 导致"投屏静置后触控失效但返回键可用"）。该方案不改系统设置、不点亮屏幕面板，
+       // 完全符合"息屏/亮屏状态不变"。替代之前 APP 侧手动周期性发 WAKEUP 的方案。
+       .append("keep_active=true ")
        .append("send_device_meta=true ")
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
