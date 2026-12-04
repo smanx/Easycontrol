@@ -223,10 +223,16 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   private synchronized void changeToFull() {
+    // 必须在 uiHandler 里先移除小窗悬浮窗、再启动 FullActivity。
+    // 若 startActivity 先于悬浮窗 removeView 执行，带 FLAG_NOT_FOCUSABLE 的悬浮窗会短暂盖在
+    // 全屏 Activity 之上，导致 InputDispatcher 认为"有 focused application 但无 focused window"，
+    // 按音量键(系统级按键)时等待焦点窗口超时 8 秒触发 ANR。
     hide();
-    Intent intent = new Intent(AppData.mainActivity, FullActivity.class);
-    intent.putExtra("uuid", device.uuid);
-    AppData.mainActivity.startActivity(intent);
+    AppData.uiHandler.post(() -> {
+      Intent intent = new Intent(AppData.mainActivity, FullActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      AppData.mainActivity.startActivity(intent);
+    });
   }
 
   private synchronized void changeToSmall() {
