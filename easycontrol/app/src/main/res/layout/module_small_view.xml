@@ -99,7 +99,7 @@
     android:padding="8dp">
 
     <LinearLayout
-      android:layout_width="140dp"
+      android:layout_width="160dp"
       android:layout_height="35dp"
       android:orientation="horizontal">
 
@@ -145,7 +145,7 @@
     </LinearLayout>
 
     <LinearLayout
-      android:layout_width="140dp"
+      android:layout_width="160dp"
       android:layout_height="35dp"
       android:orientation="horizontal">
 
@@ -190,25 +190,49 @@
         android:tint="@color/onCardBackground" />
 
       <ImageView
-        android:id="@+id/button_width_fit"
+        android:id="@+id/button_wake"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:focusable="false"
         android:padding="4dp"
-        android:contentDescription="@string/width_fit"
-        android:src="@drawable/width_fit"
+        android:contentDescription="@string/wake"
+        android:src="@drawable/refresh"
         android:tint="@color/onCardBackground" />
     </LinearLayout>
 
   </LinearLayout>
 
-  <!-- 透明但可触摸：elevation 需高于 body(4dp)/bar_view(6dp)，否则触摸会被 body 拦截 -->
+  <!-- 四角透明触摸区：elevation 需高于 body(4dp)/bar_view(6dp)，否则触摸会被 body 拦截 -->
   <View
-    android:id="@+id/re_size"
+    android:id="@+id/re_size_tl"
     android:layout_width="40dp"
     android:layout_height="40dp"
-    android:layout_gravity="end|bottom"
+    android:layout_gravity="top|start"
+    android:elevation="10dp"
+    android:focusable="false" />
+
+  <View
+    android:id="@+id/re_size_tr"
+    android:layout_width="40dp"
+    android:layout_height="40dp"
+    android:layout_gravity="top|end"
+    android:elevation="10dp"
+    android:focusable="false" />
+
+  <View
+    android:id="@+id/re_size_bl"
+    android:layout_width="40dp"
+    android:layout_height="40dp"
+    android:layout_gravity="bottom|start"
+    android:elevation="10dp"
+    android:focusable="false" />
+
+  <View
+    android:id="@+id/re_size_br"
+    android:layout_width="40dp"
+    android:layout_height="40dp"
+    android:layout_gravity="bottom|end"
     android:elevation="10dp"
     android:focusable="false" />
 

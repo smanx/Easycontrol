@@ -148,6 +148,10 @@ public class FullActivity extends Activity implements SensorEventListener {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
+    activityFullBinding.buttonWake.setOnClickListener(v -> {
+      clientController.wakeDevice();
+      changeBarView();
+    });
     activityFullBinding.buttonMore.setOnClickListener(v -> changeBarView());
     activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
       autoRotate = !autoRotate;

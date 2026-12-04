@@ -139,14 +139,18 @@ public class ScrcpyPlayer {
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
-    // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），用它校正
+    // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
     // textureView 的显示比例，保证画面长边完整、不裁切。
+    // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
+    // server 端 PositionMapper 会校验客户端上报的 screenSize 是否等于它编码时的 videoSize
+    // （session meta 尺寸），一旦不一致就丢弃所有触摸事件；而解码器输出尺寸因 crop/对齐
+    // 常与编码尺寸不同，且可能在编码重置后二次变化（表现为"投屏一会后触摸失效，但按键正常"）。
+    // 触摸坐标尺寸只由 server 的 session meta 通过 onNewSession() 驱动。
     videoDecoder.setOnOutputSizeChanged((w, h) -> {
       if (w <= 0 || h <= 0) return;
       if (w == lastOutputWidth && h == lastOutputHeight) return;
       lastOutputWidth = w;
       lastOutputHeight = h;
-      stream.updateVideoSize(w, h); // 触摸坐标同步用真实尺寸
       AppData.uiHandler.post(() -> {
         ClientController cc = Client.getClientController(uuid);
         if (cc != null) cc.updateVideoAspect(w, h);

@@ -37,11 +37,9 @@ public class SmallView extends ViewOutlineProvider {
   private boolean isShow = false;
   private boolean light = true;
   private android.widget.TextView perfTextView;
-
-  // 宽度适配 / 大小还原
-  private boolean widthFitApplied = false;
-  private int savedSmallLength = 0;
-  private int savedSmallLengthLan = 0;
+  // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
+  // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
+  private volatile boolean isResizing = false;
 
   // 悬浮窗
   private final ModuleSmallViewBinding smallView = ModuleSmallViewBinding.inflate(LayoutInflater.from(AppData.applicationContext));
@@ -210,36 +208,10 @@ public class SmallView extends ViewOutlineProvider {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
-    smallView.buttonWidthFit.setOnClickListener(v -> toggleWidthFit());
-  }
-
-  /**
-   * 宽度适配 / 大小还原。
-   *
-   * 首次点击：记录当前画面宽高，把小窗宽度设为被控设备画面宽度（高度按视频比例），
-   * 这样小窗 1:1 显示被控画面。
-   * 再次点击：还原到点击前记录的宽高。
-   */
-  private void toggleWidthFit() {
-    Pair<Integer, Integer> videoSize = clientController.getVideoSize();
-    if (videoSize == null) return;
-    ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
-    if (!widthFitApplied) {
-      savedSmallLength = lp.width;
-      savedSmallLengthLan = lp.height;
-      int width = videoSize.first;
-      int height = videoSize.second;
-      setSmallWindowSize(width, height);
-      widthFitApplied = true;
-      smallView.buttonWidthFit.setImageResource(R.drawable.window_restore);
-      smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_restore));
-    } else {
-      setSmallWindowSize(savedSmallLength, savedSmallLengthLan);
-      widthFitApplied = false;
-      smallView.buttonWidthFit.setImageResource(R.drawable.width_fit);
-      smallView.buttonWidthFit.setContentDescription(AppData.applicationContext.getString(R.string.width_fit));
-    }
-    changeBarView();
+    smallView.buttonWake.setOnClickListener(v -> {
+      clientController.wakeDevice();
+      changeBarView();
+    });
   }
 
   // 导航栏隐藏
@@ -256,17 +228,26 @@ public class SmallView extends ViewOutlineProvider {
     }));
   }
 
-  // 设置右下角角标拖动监听控制
+  // 设置四角拖动缩放监听
   @SuppressLint("ClickableViewAccessibility")
   private void setReSizeListener() {
     // 等比缩放：按下时记录画面宽高与视频比例，拖动时把 dy 换算成等效宽度增量，
     // 取水平/竖直方向中位移较大的作为缩放依据，再按视频比例算出高度，保证比例不变。
+    // left/top 表示拖动的是左/上角：此时窗口被拖动的角要跟着手指走，因此窗口位置(x,y)要随之调整，
+    // 使对角的角保持固定（右下角拖动时窗口位置不变，与原逻辑一致）。
+    bindResize(smallView.reSizeBr, false, false);
+    bindResize(smallView.reSizeBl, true, false);
+    bindResize(smallView.reSizeTr, false, true);
+    bindResize(smallView.reSizeTl, true, true);
+  }
+
+  private void bindResize(android.view.View handle, final boolean left, final boolean top) {
     final int[] downX = new int[1];
     final int[] downY = new int[1];
     final int[] startWidth = new int[1];
     final int[] startHeight = new int[1];
     final float[] ratio = new float[1];
-    smallView.reSize.setOnTouchListener((v, event) -> {
+    handle.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           downX[0] = (int) event.getRawX();
@@ -276,17 +257,29 @@ public class SmallView extends ViewOutlineProvider {
           startHeight[0] = lp.height;
           Pair<Integer, Integer> vs = clientController.getVideoSize();
           ratio[0] = (vs != null && vs.second != 0) ? (float) vs.first / vs.second : (float) startWidth[0] / startHeight[0];
+          isResizing = true;
           break;
         case MotionEvent.ACTION_MOVE:
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
-          // 若以高度为准，换算成等效的宽度增量；取绝对值较大者，跟手且比例不变。
-          // 只把宽度交给控制器，高度由控制器强制按 videoSize 比例换算并钳制最小值，
-          // 保证触底时宽高一起停，绝不会把长方形拖成正方形。
-          float deltaByHeight = dy * ratio[0];
-          float delta = Math.abs(dx) >= Math.abs(deltaByHeight) ? dx : deltaByHeight;
+          // 左/上角：向外拖（dx<0 或 dy<0）应放大，故取反；与右下角共用同一套"取较大位移"逻辑
+          int effDx = left ? -dx : dx;
+          int effDy = top ? -dy : dy;
+          float deltaByHeight = effDy * ratio[0];
+          float delta = Math.abs(effDx) >= Math.abs(deltaByHeight) ? effDx : deltaByHeight;
           int width = startWidth[0] + (int) delta;
+          // 与控制器一致的最小宽度钳制
+          int minLength = PublicTools.dp2px(200f);
+          int minWidth = ratio[0] >= 1f ? (int) (minLength * ratio[0]) : minLength;
+          width = Math.max(width, minWidth);
+
+          // 与右下角完全相同的机制：拖动中只改画面尺寸，窗口 WRAP_CONTENT 自动等比缩放，实时流畅。
+          // 不调 updateViewLayout 改位置——那会触发窗口重测吞掉尺寸，导致"只平移不放大"。
           setSmallWindowSize(width, 0);
+          break;
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_CANCEL:
+          isResizing = false;
           break;
       }
       return true;
@@ -342,7 +335,7 @@ public class SmallView extends ViewOutlineProvider {
 
   // 检查画面是否超出
   public void checkSizeAndSite() {
-    if (!isShow) return;
+    if (!isShow || isResizing) return;
     DisplayMetrics screenSize = PublicTools.getScreenSize();
     int screenMaxWidth = screenSize.widthPixels - 50;
     int screenMaxHeight = screenSize.heightPixels - statusBarHeight - 50;
