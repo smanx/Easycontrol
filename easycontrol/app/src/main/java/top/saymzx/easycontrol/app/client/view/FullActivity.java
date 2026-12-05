@@ -9,9 +9,14 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.Toast;
 
 import java.nio.ByteBuffer;
 import java.util.Objects;
@@ -35,6 +40,22 @@ public class FullActivity extends Activity implements SensorEventListener {
   private boolean light = true;
   private android.widget.TextView perfTextView;
 
+  // 左上角三点按钮：导航条隐藏时才启用——短按透传点击给被控端、长按展开控制条。
+  // 导航条显示时保持原行为（点击展开控制条），因为此时 navBar 自带返回键。
+  private final Handler moreHandler = new Handler(Looper.getMainLooper());
+  private boolean navBarShown = true;
+  private boolean morePressed = false;
+  private boolean moreLongPressed = false;
+  private boolean moreMoved = false;
+  private float moreDownX, moreDownY;
+  private int touchSlop;
+  private final Runnable moreLongPress = () -> {
+    if (morePressed) {
+      moreLongPressed = true;
+      changeBarView();
+    }
+  };
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
@@ -47,6 +68,7 @@ public class FullActivity extends Activity implements SensorEventListener {
     clientController = Client.getClientController(uuid);
     if (device == null || clientController == null) return;
     clientController.setFullView(this);
+    touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
     // 初始化
     activityFullBinding.barView.setVisibility(View.GONE);
     setNavBarHide(device.showNavBarOnConnect);
@@ -80,6 +102,8 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   @Override
   protected void onPause() {
+    moreHandler.removeCallbacks(moreLongPress);
+    morePressed = false;
     AppData.sensorManager.unregisterListener(this);
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
     else if (!isClose) clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
@@ -148,7 +172,48 @@ public class FullActivity extends Activity implements SensorEventListener {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
-    activityFullBinding.buttonMore.setOnClickListener(v -> changeBarView());
+    // 左上角三点按钮：
+    // - 导航条显示时：navBar 自带返回键，保持原行为——点击展开控制条
+    // - 导航条隐藏时：短按透传点击给被控端（可点被控端左上角返回），长按展开控制条
+    activityFullBinding.buttonMore.setOnTouchListener((v, event) -> {
+      if (navBarShown) {
+        // 导航条显示：只在抬起时展开控制条，不拦截、不透传
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) changeBarView();
+        return true;
+      }
+      // 导航条隐藏：短按透传 / 长按展开
+      switch (event.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          morePressed = true;
+          moreLongPressed = false;
+          moreMoved = false;
+          moreDownX = event.getX();
+          moreDownY = event.getY();
+          moreHandler.removeCallbacks(moreLongPress);
+          moreHandler.postDelayed(moreLongPress, ViewConfiguration.getLongPressTimeout());
+          return true;
+        case MotionEvent.ACTION_MOVE:
+          // 手指明显移动则取消长按，标记为已移动（避免抬起时的短按透传误触发）
+          if (morePressed && !moreLongPressed
+              && (Math.abs(event.getX() - moreDownX) > touchSlop
+              || Math.abs(event.getY() - moreDownY) > touchSlop)) {
+            moreMoved = true;
+            moreHandler.removeCallbacks(moreLongPress);
+          }
+          return true;
+        case MotionEvent.ACTION_UP:
+          moreHandler.removeCallbacks(moreLongPress);
+          if (morePressed && !moreLongPressed && !moreMoved)
+            clientController.forwardClick(event.getRawX(), event.getRawY());
+          morePressed = false;
+          return true;
+        case MotionEvent.ACTION_CANCEL:
+          moreHandler.removeCallbacks(moreLongPress);
+          morePressed = false;
+          return true;
+      }
+      return true;
+    });
     activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
       autoRotate = !autoRotate;
       AppData.setting.setAutoRotate(autoRotate);
@@ -158,10 +223,19 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   // 导航栏隐藏
   private void setNavBarHide(boolean isShow) {
+    navBarShown = isShow;
     activityFullBinding.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
     activityFullBinding.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
     activityFullBinding.buttonMore.setImageTintList(ColorStateList.valueOf(getResources().getColor(isShow ? R.color.onCardBackground : R.color.onBlackBacnground)));
+    // 导航条被隐藏时，三点按钮改为短按透传/长按展开，首次这样操作时提示一次
+    if (!isShow) {
+      android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
+      if (!tips.getBoolean("more_longpress", false)) {
+        Toast.makeText(this, "短按左上角可点击被控端，长按展开控制条", Toast.LENGTH_LONG).show();
+        tips.edit().putBoolean("more_longpress", true).apply();
+      }
+    }
   }
 
   private void changeBarView() {

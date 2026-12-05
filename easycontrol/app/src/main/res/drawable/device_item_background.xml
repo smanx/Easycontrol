@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设备卡片背景：浅色卡片上叠加更深的中性色 ripple，按下反馈更明显 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+  android:color="#24000000">
+  <item android:drawable="@drawable/background_cron" />
+</ripple>

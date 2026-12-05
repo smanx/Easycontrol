@@ -5,12 +5,20 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.util.Pair;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
+import android.view.animation.OvershootInterpolator;
 import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -27,7 +35,7 @@ import top.saymzx.easycontrol.app.databinding.ItemSetDeviceBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 
-public class DeviceListAdapter extends BaseAdapter {
+public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.ViewHolder> {
 
   private final Context context;
   private Device sendFileDevice;
@@ -37,36 +45,34 @@ public class DeviceListAdapter extends BaseAdapter {
   // 生成随机数
   private final Random random = new Random();
 
+  // 官方拖拽排序助手
+  private ItemTouchHelper itemTouchHelper;
+
+  public static class ViewHolder extends RecyclerView.ViewHolder {
+    final ItemDevicesItemBinding binding;
+
+    ViewHolder(ItemDevicesItemBinding binding) {
+      super(binding.getRoot());
+      this.binding = binding;
+    }
+  }
+
   public DeviceListAdapter(Context c) {
     queryDevices();
     context = c;
   }
 
+  @NonNull
   @Override
-  public int getCount() {
-    return AdbTools.devicesList.size();
+  public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+    ItemDevicesItemBinding binding = ItemDevicesItemBinding.inflate(LayoutInflater.from(context), parent, false);
+    return new ViewHolder(binding);
   }
 
   @Override
-  public Object getItem(int i) {
-    return null;
-  }
-
-  @Override
-  public long getItemId(int i) {
-    return 0;
-  }
-
-  @Override
-  public View getView(int i, View view, ViewGroup viewGroup) {
-    if (view == null) {
-      ItemDevicesItemBinding devicesItemBinding = ItemDevicesItemBinding.inflate(LayoutInflater.from(context));
-      view = devicesItemBinding.getRoot();
-      view.setTag(devicesItemBinding);
-    }
-    // 获取设备
-    Device device = AdbTools.devicesList.get(i);
-    ItemDevicesItemBinding devicesItemBinding = (ItemDevicesItemBinding) view.getTag();
+  public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+    Device device = AdbTools.devicesList.get(position);
+    ItemDevicesItemBinding devicesItemBinding = holder.binding;
     // 设置卡片值
     int colorInt = random.nextInt(8);
     devicesItemBinding.deviceIconBackground.setBackgroundTintList(ColorStateList.valueOf(context.getResources().getColor(colors[colorInt])));
@@ -74,14 +80,112 @@ public class DeviceListAdapter extends BaseAdapter {
     devicesItemBinding.deviceIcon.setImageResource(device.isNetworkDevice() ? R.drawable.wifi : R.drawable.link);
     devicesItemBinding.deviceType.setText(context.getString(device.isNetworkDevice() ? R.string.main_device_type_network : R.string.main_device_type_link));
     devicesItemBinding.deviceName.setText(device.name);
+    View root = devicesItemBinding.getRoot();
+    // 按压反馈：按下轻微缩小，抬起带回弹，点击/滚动都有灵动反馈
+    final boolean[] longPressTriggered = {false};
+    root.setOnTouchListener((v, event) -> {
+      switch (event.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          longPressTriggered[0] = false;
+          v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(100).start();
+          break;
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_CANCEL:
+          // 长按时由脉冲动画负责回弹，这里不重复触发
+          if (longPressTriggered[0]) break;
+          v.animate().scaleX(1f).scaleY(1f).setDuration(180)
+              .setInterpolator(new OvershootInterpolator(1.1f)).start();
+          break;
+      }
+      return false;
+    });
     // 单击事件
-    devicesItemBinding.getRoot().setOnClickListener(v -> Client.startDevice(device));
-    // 长按事件
-    devicesItemBinding.getRoot().setOnLongClickListener(v -> {
+    root.setOnClickListener(v -> Client.startDevice(device));
+    // 长按事件：触发瞬间来一次压缩回弹脉冲，明确告知用户已响应
+    root.setOnLongClickListener(v -> {
+      longPressTriggered[0] = true;
+      v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80)
+          .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(200)
+              .setInterpolator(new OvershootInterpolator(1.4f)).start()).start();
       onLongClickCard(device);
       return true;
     });
-    return view;
+    // 拖动把手：只在把手上按下才进入拖拽排序，不影响卡片点击/长按
+    devicesItemBinding.dragHandle.setOnTouchListener((v, event) -> {
+      if (event.getActionMasked() == MotionEvent.ACTION_DOWN && itemTouchHelper != null)
+        itemTouchHelper.startDrag(holder);
+      return true;
+    });
+  }
+
+  @Override
+  public int getItemCount() {
+    return AdbTools.devicesList.size();
+  }
+
+  // 绑定到 RecyclerView：配置间距装饰与 ItemTouchHelper（含拖动动画）
+  public void attachToRecyclerView(RecyclerView recyclerView) {
+    // RecyclerView 必须显式设置布局管理器（ListView 不需要，迁移时容易漏）
+    recyclerView.setLayoutManager(new LinearLayoutManager(context));
+    // 复刻原 ListView 的 14dp item 间距（最后一项不留底部空白）
+    final int gap = Math.round(14 * context.getResources().getDisplayMetrics().density);
+    recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
+      @Override
+      public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+        int pos = parent.getChildAdapterPosition(view);
+        outRect.bottom = (pos == state.getItemCount() - 1) ? 0 : gap;
+      }
+    });
+
+    itemTouchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
+      @Override
+      public int getMovementFlags(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+        // 只允许上下拖动排序，不允许左右滑动删除
+        return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+      }
+
+      @Override
+      public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder from, @NonNull RecyclerView.ViewHolder to) {
+        int fromPos = from.getBindingAdapterPosition();
+        int toPos = to.getBindingAdapterPosition();
+        if (fromPos == RecyclerView.NO_POSITION || toPos == RecyclerView.NO_POSITION) return false;
+        Device moved = AdbTools.devicesList.remove(fromPos);
+        AdbTools.devicesList.add(toPos, moved);
+        // notifyItemMoved 触发官方 DefaultItemAnimator 的让位动画
+        notifyItemMoved(fromPos, toPos);
+        return true;
+      }
+
+      @Override
+      public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+        // 不启用侧滑
+      }
+
+      @Override
+      public boolean isLongPressDragEnabled() {
+        // 关闭长按拖动，只能由右侧把手触发
+        return false;
+      }
+
+      @Override
+      public void onSelectedChanged(@Nullable RecyclerView.ViewHolder viewHolder, int actionState) {
+        super.onSelectedChanged(viewHolder, actionState);
+        // 拖动时抬升（缩放由按下反馈统一处理，避免动画冲突）
+        if (viewHolder != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+          viewHolder.itemView.setElevation(8f);
+        }
+      }
+
+      @Override
+      public void clearView(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+        super.clearView(recyclerView, viewHolder);
+        // 放下时恢复，并持久化排序结果
+        viewHolder.itemView.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+        viewHolder.itemView.setElevation(0f);
+        AppData.dbHelper.updateSortOrder(AdbTools.devicesList);
+      }
+    });
+    itemTouchHelper.attachToRecyclerView(recyclerView);
   }
 
   // 卡片长按事件
@@ -128,15 +232,16 @@ public class DeviceListAdapter extends BaseAdapter {
 
   private void queryDevices() {
     ArrayList<Device> rawDevices = AppData.dbHelper.getAll();
-    ArrayList<Device> tmp1 = new ArrayList<>();
-    ArrayList<Device> tmp2 = new ArrayList<>();
-    for (Device device : rawDevices) {
-      if (device.isLinkDevice() && AdbTools.usbDevicesList.containsKey(device.address)) tmp1.add(device);
-      else if (device.isNetworkDevice()) tmp2.add(device);
-    }
+    // 按数据库 sortOrder（拖动排序的结果）顺序显示；仅过滤掉不在线的有线设备，
+    // 不再强制"有线在前无线在后"分组，否则会打乱用户拖动排序的结果。
     AdbTools.devicesList.clear();
-    AdbTools.devicesList.addAll(tmp1);
-    AdbTools.devicesList.addAll(tmp2);
+    for (Device device : rawDevices) {
+      if (device.isLinkDevice()) {
+        if (AdbTools.usbDevicesList.containsKey(device.address)) AdbTools.devicesList.add(device);
+      } else if (device.isNetworkDevice()) {
+        AdbTools.devicesList.add(device);
+      }
+    }
   }
 
   private void restartWireless(Device device) {

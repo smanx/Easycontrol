@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     // 设置设备列表适配器
     deviceListAdapter = new DeviceListAdapter(this);
     activityMainBinding.devicesList.setAdapter(deviceListAdapter);
+    deviceListAdapter.attachToRecyclerView(activityMainBinding.devicesList);
     myBroadcastReceiver.setDeviceListAdapter(deviceListAdapter);
     // 设置按钮监听
     setButtonListener();

@@ -44,6 +44,8 @@ public class Device {
   public int smallYLan = 200;
   public int smallLengthLan = 800;
   public int miniY = 200;
+  // 设备列表排序序号（拖动排序后持久化）
+  public int sortOrder = 0;
 
   public Device(String uuid, int type) {
     this.uuid = uuid;
@@ -101,6 +103,7 @@ public class Device {
     newDevice.smallYLan = smallYLan;
     newDevice.smallLengthLan = smallLengthLan;
     newDevice.miniY = miniY;
+    newDevice.sortOrder = sortOrder;
     return newDevice;
   }
 }

@@ -14,8 +14,8 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
-  // 升到 26：新增 ppi 列（单应用投屏自定义 PPI）
-  private static final int version = 26;
+  // 升到 27：新增 sortOrder 列（设备列表拖动排序）
+  private static final int version = 27;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -62,7 +62,8 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("smallXLan integer,");
     stringBuilder.append("smallYLan integer,");
     stringBuilder.append("smallLengthLan integer,");
-    stringBuilder.append("miniY integer);");
+    stringBuilder.append("miniY integer,");
+    stringBuilder.append("sortOrder integer);");
     db.execSQL(stringBuilder.toString());
   }
 
@@ -70,8 +71,8 @@ public class DbHelper extends SQLiteOpenHelper {
   @Override
   public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
     if (oldVersion < version) {
-      // 获取旧数据
-      ArrayList<Device> devices = getAll(db);
+      // 获取旧数据（旧表可能没有 sortOrder 列，必须不用排序查询）
+      ArrayList<Device> devices = getAllUnsorted(db);
       // 修改表名
       db.execSQL("alter table " + tableName + " rename to tempTable");
       // 新建新表
@@ -90,6 +91,15 @@ public class DbHelper extends SQLiteOpenHelper {
   }
 
   private ArrayList<Device> getAll(SQLiteDatabase db) {
+    ArrayList<Device> devices = new ArrayList<>();
+    try (Cursor cursor = db.query(tableName, null, null, null, null, null, "sortOrder ASC")) {
+      if (cursor.moveToFirst()) do devices.add(getDeviceFormCursor(cursor)); while (cursor.moveToNext());
+    }
+    return devices;
+  }
+
+  // 升级时读取旧表：不做排序（旧表可能没有 sortOrder 列）
+  private ArrayList<Device> getAllUnsorted(SQLiteDatabase db) {
     ArrayList<Device> devices = new ArrayList<>();
     try (Cursor cursor = db.query(tableName, null, null, null, null, null, null)) {
       if (cursor.moveToFirst()) do devices.add(getDeviceFormCursor(cursor)); while (cursor.moveToNext());
@@ -120,6 +130,22 @@ public class DbHelper extends SQLiteOpenHelper {
   // 删除
   public void delete(Device device) {
     getWritableDatabase().delete(tableName, "uuid=?", new String[]{device.uuid});
+  }
+
+  // 批量保存设备排序顺序
+  public void updateSortOrder(ArrayList<Device> devices) {
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      for (int i = 0; i < devices.size(); i++) {
+        ContentValues values = new ContentValues();
+        values.put("sortOrder", i);
+        db.update(tableName, values, "uuid=?", new String[]{devices.get(i).uuid});
+      }
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
   }
 
   private ContentValues getValues(Device device) {
@@ -161,6 +187,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("smallYLan", device.smallYLan);
     values.put("smallLengthLan", device.smallLengthLan);
     values.put("miniY", device.miniY);
+    values.put("sortOrder", device.sortOrder);
     return values;
   }
 
@@ -307,6 +334,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "miniY": {
           device.miniY = cursor.getInt(i);
+          break;
+        }
+        case "sortOrder": {
+          device.sortOrder = cursor.getInt(i);
           break;
         }
       }

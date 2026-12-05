@@ -418,6 +418,21 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     });
   }
 
+  // 从覆盖层（全屏左上角的三点按钮）透传一次点击到被控端。
+  // 用屏幕绝对坐标并夹到 [0,1]，避开覆盖层 view 的 padding/rotation 造成的坐标偏差；
+  // 这样点击三点所在区域就等价于点击被控端画面的同一位置（如左上角的返回）。
+  public void forwardClick(float rawX, float rawY) {
+    if (surfaceSize == null || textureView.getWidth() <= 0 || textureView.getHeight() <= 0) return;
+    int[] loc = new int[2];
+    textureView.getLocationOnScreen(loc);
+    float x = (rawX - loc[0]) / textureView.getWidth();
+    float y = (rawY - loc[1]) / textureView.getHeight();
+    x = Math.max(0f, Math.min(1f, x));
+    y = Math.max(0f, Math.min(1f, y));
+    handleAction("writeByteBuffer", ControlPacket.createTouchEvent(MotionEvent.ACTION_DOWN, 0, x, y, 0), 0);
+    handleAction("writeByteBuffer", ControlPacket.createTouchEvent(MotionEvent.ACTION_UP, 0, x, y, 0), 0);
+  }
+
   private final int[] pointerList = new int[20];
   private final long[] pointerDownTime = new long[10];
 

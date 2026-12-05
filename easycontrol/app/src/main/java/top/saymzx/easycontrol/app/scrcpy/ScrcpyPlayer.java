@@ -57,10 +57,13 @@ public class ScrcpyPlayer {
   // 音频编码模式（AAC/OPUS）：单帧槽位丢弃积压只留最新（每帧独立可解码，丢弃无害）。
   private final Object audioLock = new Object();
   private ScrcpyProtocol.Frame latestAudioFrame = null;
-  // 音频 raw 模式：有界 FIFO 按序写 AudioTrack（丢弃 PCM 会造成咔哒声），
-  // AudioTrack 以实时速率消费，容量 6 包 ≈ 128ms，正常不会积压。
+  // 音频 raw 模式：低延迟 FIFO。上游 BufferStream.source 是无界队列，网络灌入速度常快于
+  // AudioTrack 实时播放速度，若按序不丢弃，积压会持续累积、延迟越来越大。
+  // 策略：队列只保留最近 ~64ms（3 包 × 21ms），满时丢弃最老的帧，使接收线程能全速排空上游积压，
+  // 把音频延迟钳制在上限。丢弃旧 PCM 可能有极轻微咔哒，但保证延迟始终最低且稳定。
+  private static final int RAW_AUDIO_QUEUE_CAPACITY = 3;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> rawAudioQueue =
-    new java.util.concurrent.ArrayBlockingQueue<>(6);
+    new java.util.concurrent.ArrayBlockingQueue<>(RAW_AUDIO_QUEUE_CAPACITY);
 
   /**
    * 统一读取一个视频数据块：可能是 session meta（尺寸变化）或普通帧。
@@ -247,9 +250,11 @@ public class ScrcpyPlayer {
         ScrcpyProtocol.Frame f = readFrame(stream.audioStream);
         if (f.isConfig()) continue;
         if (raw) {
-          // raw PCM：按序入队，不丢弃（丢弃会产生咔哒声）；AudioTrack 实时消费形成背压
-          while (!closed && !rawAudioQueue.offer(f, 100, TimeUnit.MILLISECONDS)) {
-            if (Thread.interrupted()) break;
+          // raw PCM 低延迟：队列满时丢弃最老的帧，只保留最新的，避免延迟累积。
+          // 接收线程全速排空上游无界缓冲，音频延迟被钳制在容量对应的时长内。
+          if (!rawAudioQueue.offer(f)) {
+            rawAudioQueue.poll();       // 丢最老
+            rawAudioQueue.offer(f);     // 放最新
           }
           continue;
         }

@@ -49,6 +49,8 @@ android {
 }
 
 dependencies {
+  // 官方拖拽排序组件（ItemTouchHelper），自带拖动动画，兼容 minSdk 21
+  implementation 'androidx.recyclerview:recyclerview:1.3.2'
 }
 
 // 先构建 server 模块，并把生成的 APK 拷贝为 app 的 raw 资源

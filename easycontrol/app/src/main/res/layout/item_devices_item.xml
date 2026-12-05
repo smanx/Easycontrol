@@ -4,7 +4,8 @@
   xmlns:tools="http://schemas.android.com/tools"
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
-  android:background="@drawable/background_cron"
+  android:background="@drawable/device_item_background"
+  android:clickable="true"
   android:gravity="center"
   android:orientation="horizontal"
   android:paddingStart="12dp"
@@ -59,5 +60,16 @@
       android:textSize="@dimen/middleFont"
       tools:ignore="HardcodedText" />
   </LinearLayout>
+
+  <!-- 拖动排序把手：按住它上下拖动可调整设备顺序，不影响卡片点击/长按 -->
+  <ImageView
+    android:id="@+id/drag_handle"
+    android:layout_width="28dp"
+    android:layout_height="28dp"
+    android:layout_marginStart="8dp"
+    android:clickable="true"
+    android:contentDescription="@string/drag_sort"
+    android:src="@drawable/bars"
+    android:tint="@color/onCardBackgroundSecond" />
 
 </LinearLayout>
