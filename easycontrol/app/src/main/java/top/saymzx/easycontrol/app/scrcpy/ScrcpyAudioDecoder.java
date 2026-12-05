@@ -149,12 +149,30 @@ public class ScrcpyAudioDecoder {
   private void writeAudio(ByteBuffer buffer, int size) {
     if (size <= 0) return;
     try {
+      // 大包拆成小块分次写，缩短单次 write 的阻塞时长，让音频接收线程能更快排空上游、
+      // 配合 2 包小队列把延迟钳在低位。每块约 5ms（48000*2*2*5/1000=960 字节）。
+      final int chunk = 960;
       if (buffer.hasArray()) {
-        audioTrack.write(buffer.array(), buffer.arrayOffset() + buffer.position(), size);
+        byte[] arr = buffer.array();
+        int off = buffer.arrayOffset() + buffer.position();
+        int remaining = size;
+        while (remaining > 0) {
+          int n = Math.min(chunk, remaining);
+          int written = audioTrack.write(arr, off, n);
+          if (written <= 0) break;
+          off += written;
+          remaining -= written;
+        }
       } else {
         byte[] tmp = new byte[size];
         buffer.duplicate().get(tmp);
-        audioTrack.write(tmp, 0, size);
+        int off = 0;
+        while (off < size) {
+          int n = Math.min(chunk, size - off);
+          int written = audioTrack.write(tmp, off, n);
+          if (written <= 0) break;
+          off += written;
+        }
       }
     } catch (Exception ignored) {
     }

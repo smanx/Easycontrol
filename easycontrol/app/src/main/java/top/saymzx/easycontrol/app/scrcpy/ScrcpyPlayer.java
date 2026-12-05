@@ -59,9 +59,9 @@ public class ScrcpyPlayer {
   private ScrcpyProtocol.Frame latestAudioFrame = null;
   // 音频 raw 模式：低延迟 FIFO。上游 BufferStream.source 是无界队列，网络灌入速度常快于
   // AudioTrack 实时播放速度，若按序不丢弃，积压会持续累积、延迟越来越大。
-  // 策略：队列只保留最近 ~64ms（3 包 × 21ms），满时丢弃最老的帧，使接收线程能全速排空上游积压，
+  // 策略：队列只保留最近 ~42ms（2 包 × 21ms），满时丢弃最老的帧，使接收线程能全速排空上游积压，
   // 把音频延迟钳制在上限。丢弃旧 PCM 可能有极轻微咔哒，但保证延迟始终最低且稳定。
-  private static final int RAW_AUDIO_QUEUE_CAPACITY = 3;
+  private static final int RAW_AUDIO_QUEUE_CAPACITY = 2;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> rawAudioQueue =
     new java.util.concurrent.ArrayBlockingQueue<>(RAW_AUDIO_QUEUE_CAPACITY);
 

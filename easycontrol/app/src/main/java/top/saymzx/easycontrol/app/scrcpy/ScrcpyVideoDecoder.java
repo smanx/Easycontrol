@@ -26,6 +26,23 @@ public class ScrcpyVideoDecoder {
   private int width;
   private int height;
   private final Object lock = new Object();
+  // 只渲染最新帧：连续到达的输出帧只显示最后一帧，其余丢弃（解码已完成，丢显示帧不影响参考链）。
+  // 与"输入侧丢帧会破坏 H.264 参考链导致花屏"本质不同，这里丢弃的是解码后的显示缓冲。
+  private int pendingOutputIndex = -1;
+  private final Runnable renderLatest = () -> {
+    int idx;
+    synchronized (lock) {
+      idx = pendingOutputIndex;
+      pendingOutputIndex = -1;
+    }
+    MediaCodec codec = decodec;
+    if (idx >= 0 && codec != null) {
+      try {
+        codec.releaseOutputBuffer(idx, true);
+      } catch (IllegalStateException ignored) {
+      }
+    }
+  };
   // 真实输出尺寸回调（MediaCodec 实际输出可能与 session meta 不一致，旋转时尤其明显）
   public interface OnOutputSizeChanged {
     void onOutputSizeChanged(int width, int height);
@@ -46,11 +63,26 @@ public class ScrcpyVideoDecoder {
 
     @Override
     public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
-      try {
-        // 异步 callback 模式下不能调用 dequeueOutputBuffer（会抛 IllegalStateException
-        // 导致本帧永远不渲染 → 黑屏）。接收侧已做单帧槽位丢弃，输出侧直接渲染每帧即可。
-        codec.releaseOutputBuffer(outIndex, true);
-      } catch (IllegalStateException ignored) {
+      synchronized (lock) {
+        // 已重建解码器：旧 codec 的输出直接丢弃，避免混用
+        if (codec != decodec) {
+          try { codec.releaseOutputBuffer(outIndex, false); } catch (IllegalStateException ignored) { }
+          return;
+        }
+        // 有一帧还没渲染：先丢弃旧的，只保留最新
+        if (pendingOutputIndex >= 0 && pendingOutputIndex != outIndex) {
+          try { codec.releaseOutputBuffer(pendingOutputIndex, false); } catch (IllegalStateException ignored) { }
+        }
+        pendingOutputIndex = outIndex;
+        // 取消尚未执行的渲染任务，只把"渲染最新帧"排一次。
+        // onOutputBufferAvailable 在 playHandler 线程执行，连续到达的帧会在本轮 callback 结束后
+        // 只触发一次 renderLatest，渲染最后到达的那一帧 —— 实现零缓冲、最低延迟。
+        if (playHandler != null) {
+          playHandler.removeCallbacks(renderLatest);
+          playHandler.post(renderLatest);
+        } else {
+          try { codec.releaseOutputBuffer(outIndex, true); } catch (IllegalStateException ignored) { }
+        }
       }
     }
 
@@ -107,6 +139,8 @@ public class ScrcpyVideoDecoder {
     newDecoder.start();
     synchronized (lock) {
       inputQueue.clear();
+      pendingOutputIndex = -1;
+      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       decodec = newDecoder;
     }
   }
@@ -121,6 +155,8 @@ public class ScrcpyVideoDecoder {
         old = decodec;
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
+        pendingOutputIndex = -1;
+        if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
       this.width = newWidth;
@@ -166,6 +202,8 @@ public class ScrcpyVideoDecoder {
       old = decodec;
       decodec = null;
       inputQueue.clear();
+      pendingOutputIndex = -1;
+      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
     }
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }

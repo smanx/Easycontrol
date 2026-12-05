@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
+import java.util.Map;
 
 import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.entity.MyInterface;
@@ -20,6 +22,8 @@ public class Adb {
   private int MAX_DATA = AdbProtocol.CONNECT_MAXDATA;
   private final ConcurrentHashMap<Integer, BufferStream> connectionStreams = new ConcurrentHashMap<>(10);
   private final ConcurrentHashMap<Integer, BufferStream> openStreams = new ConcurrentHashMap<>(5);
+  // open() 在发起连接时登记每个 localId 的背压水位，createNewStream() 读取（仅连接阶段短暂存在）
+  private final Map<Integer, Long> streamHighWater = new HashMap<>();
 
   private final Thread handleInThread = new Thread(this::handleIn);
 
@@ -57,7 +61,13 @@ public class Adb {
   }
 
   private BufferStream open(String destination, boolean canMultipleSend) throws InterruptedException {
+    return open(destination, canMultipleSend, 0);
+  }
+
+  private BufferStream open(String destination, boolean canMultipleSend, long highWater) throws InterruptedException {
     int localId = localIdPool++ * (canMultipleSend ? 1 : -1);
+    // 记录该 localId 期望的背压水位，createNewStream 时取用
+    streamHighWater.put(localId, highWater);
     writeToChannel(AdbProtocol.generateOpen(localId, destination));
     BufferStream bufferStream;
     do {
@@ -67,6 +77,7 @@ public class Adb {
       bufferStream = openStreams.get(localId);
     } while (!isClosed && bufferStream == null);
     openStreams.remove(localId);
+    streamHighWater.remove(localId);
     return bufferStream;
   }
 
@@ -148,7 +159,12 @@ public class Adb {
   }
 
   public BufferStream localSocketForward(String socketName) throws IOException, InterruptedException {
-    BufferStream bufferStream = open("localabstract:" + socketName, true);
+    return localSocketForward(socketName, 0);
+  }
+
+  // highWater > 0 时启用接收侧背压（video/audio 用），control 等低流量通道传 0 不启用
+  public BufferStream localSocketForward(String socketName, long highWater) throws IOException, InterruptedException {
+    BufferStream bufferStream = open("localabstract:" + socketName, true, highWater);
     if (bufferStream.isClosed()) throw new IOException("error forward");
     return bufferStream;
   }
@@ -166,8 +182,10 @@ public class Adb {
             bufferStream.setCanWrite(true);
             break;
           case AdbProtocol.CMD_WRTE:
-            bufferStream.pushSource(message.payload);
-            writeToChannel(AdbProtocol.generateOkay(message.arg1, message.arg0));
+            // 背压：未超水位立即回 OKAY；超水位则挂起，等消费端降到低水位后由 sendOkay 补发。
+            // 这样 server 端全速灌入时会自然阻塞，source 不再无界积压。
+            if (bufferStream.pushSourceWithAck(message.payload, message.arg1, message.arg0))
+              writeToChannel(AdbProtocol.generateOkay(message.arg1, message.arg0));
             break;
           case AdbProtocol.CMD_CLSE:
             bufferStream.close();
@@ -196,6 +214,7 @@ public class Adb {
   }
 
   private BufferStream createNewStream(int localId, int remoteId, boolean canMultipleSend) throws Exception {
+    Long highWater = streamHighWater.get(localId);
     return new BufferStream(false, canMultipleSend, new BufferStream.UnderlySocketFunction() {
       @Override
       public void connect(BufferStream bufferStream) {
@@ -222,7 +241,13 @@ public class Adb {
         connectionStreams.remove(localId);
         writeToChannel(AdbProtocol.generateClose(localId, remoteId));
       }
-    });
+
+      @Override
+      public void sendOkay(BufferStream bufferStream, int arg1, int arg0) {
+        // 背压补发：arg1=localId, arg0=remoteId（与 handleIn 收到 WRTE 时一致）
+        writeToChannel(AdbProtocol.generateOkay(arg1, arg0));
+      }
+    }, highWater == null ? 0 : highWater);
   }
 
   public boolean isClosed() {

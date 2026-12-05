@@ -19,16 +19,22 @@ public class AdbTools {
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 
-  // 连接ADB
+  // 连接ADB（复用缓存连接）
   public static Adb connectADB(Device device) throws Exception {
     String addressId = device.isLinkDevice() ? device.address : device.address + ":" + device.adbPort;
     Adb adb = allAdbConnect.get(addressId);
     if (adb == null || adb.isClosed()) {
-      if (device.isLinkDevice()) adb = new Adb(usbDevicesList.get(addressId), AppData.keyPair);
-      else adb = new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair);
+      adb = newAdb(device);
       allAdbConnect.put(addressId, adb);
     }
     return adb;
+  }
+
+  // 新建一条独立 ADB 连接（不进缓存）。用于 scrcpy 控制通道分离：
+  // 让 control 走独立的 TCP 连接，避免被 video/audio 的大流量和 OKAY 包队头阻塞，降低操控延迟。
+  public static Adb newAdb(Device device) throws Exception {
+    if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
+    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair);
   }
 
   public static void runOnceCmd(Device device, String cmd, MyInterface.MyFunctionBoolean handle) {

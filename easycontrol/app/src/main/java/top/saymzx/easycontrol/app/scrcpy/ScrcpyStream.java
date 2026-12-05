@@ -25,6 +25,8 @@ public class ScrcpyStream {
   private static final String SOCKET_NAME = "scrcpy";
 
   private final Adb adb;
+  // 控制通道走独立 ADB 连接：与 video/audio 的大流量物理隔离，降低操控延迟
+  private final Adb controlAdb;
   private final BufferStream serverShell;
   public final BufferStream videoStream;
   public final BufferStream audioStream;
@@ -40,6 +42,13 @@ public class ScrcpyStream {
 
   public ScrcpyStream(Device device, boolean withAudio) throws Exception {
     adb = AdbTools.connectADB(device);
+    // 控制通道独立连接：失败则回退到共享 adb，保证功能可用（只是没有分离收益）
+    Adb tmpControl = null;
+    try {
+      tmpControl = AdbTools.newAdb(device);
+    } catch (Exception ignored) {
+    }
+    controlAdb = tmpControl == null ? adb : tmpControl;
     String remotePath = "/data/local/tmp/" + SERVER_NAME + ".jar";
 
     // 1. 推送 server jar（每次强制推送，保证版本一致）
@@ -136,14 +145,15 @@ public class ScrcpyStream {
     // 4. 等待 server 起来并接受三个连接（LocalServerSocket accept 顺序：video, audio, control）
     // 注意：ADB 的 localabstract 连接是主控端主动连，对应 server 的 accept
     Thread.sleep(300);
-    videoStream = connectWithRetry();
+    videoStream = connectWithRetry(VIDEO_HIGH_WATER);
     byte[] dummy = new byte[1];
     if (sendDummyByte) videoStream.readByteArray(1); // 握手探测字节（若开启）
 
-    audioStream = withAudio ? connectWithRetry() : null;
+    audioStream = withAudio ? connectWithRetry(AUDIO_HIGH_WATER) : null;
     if (audioStream != null && sendDummyByte) audioStream.readByteArray(1);
 
-    controlStream = connectWithRetry();
+    // control 走独立 ADB 连接，与 video/audio 物理隔离
+    controlStream = connectWithRetry(0, controlAdb);
     if (sendDummyByte) controlStream.readByteArray(1);
 
     // 5. 读设备元信息：64 字节设备名（UTF-8，0 填充）
@@ -171,11 +181,25 @@ public class ScrcpyStream {
   // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
   private static final boolean sendDummyByte = false;
 
+  // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界积压导致延迟累积。
+  // video：约 2 帧（1080p 单帧通常 20~100KB）；audio(raw)：约 8 包 × 4096B（≈170ms 上限，
+  // 配合 ScrcpyPlayer 的丢最老帧策略，把音频延迟钳制在低位）。control 不背压（传 0）。
+  private static final long VIDEO_HIGH_WATER = 256 * 1024L;
+  private static final long AUDIO_HIGH_WATER = 32 * 1024L;
+
   private BufferStream connectWithRetry() throws Exception {
+    return connectWithRetry(0, adb);
+  }
+
+  private BufferStream connectWithRetry(long highWater) throws Exception {
+    return connectWithRetry(highWater, adb);
+  }
+
+  private BufferStream connectWithRetry(long highWater, Adb useAdb) throws Exception {
     Exception last = null;
     for (int i = 0; i < 40; i++) {
       try {
-        BufferStream stream = adb.localSocketForward(SOCKET_NAME);
+        BufferStream stream = useAdb.localSocketForward(SOCKET_NAME, highWater);
         if (stream != null && !stream.isClosed()) return stream;
       } catch (Exception e) {
         last = e;
@@ -208,5 +232,7 @@ public class ScrcpyStream {
     if (audioStream != null) audioStream.close();
     if (controlStream != null) controlStream.close();
     if (serverShell != null) serverShell.close();
+    // 独立的控制连接用完后关闭（共享的 adb 由缓存统一管理，不在这里关）
+    if (controlAdb != null && controlAdb != adb) controlAdb.close();
   }
 }

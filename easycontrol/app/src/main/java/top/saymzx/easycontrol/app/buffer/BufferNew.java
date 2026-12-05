@@ -7,8 +7,12 @@ import java.util.concurrent.LinkedBlockingDeque;
 public class BufferNew {
   private boolean isClosed = false;
   private final LinkedBlockingDeque<ByteBuffer> dataQueue = new LinkedBlockingDeque<>();
+  // 当前缓存字节数（O(1) 维护），替代原先每次遍历求和的 getSize()
+  private long sizeBytes = 0;
 
   public void write(ByteBuffer data) {
+    if (data == null) return;
+    sizeBytes += data.remaining();
     dataQueue.offerLast(data);
   }
 
@@ -23,10 +27,12 @@ public class BufferNew {
       if (remaining <= bytesToRead) {
         data.put(tmpData);
         bytesToRead -= remaining;
+        sizeBytes -= remaining;
       } else {
         int oldLimit = tmpData.limit();
         tmpData.limit(tmpData.position() + bytesToRead);
         data.put(tmpData);
+        sizeBytes -= bytesToRead;
         tmpData.limit(oldLimit);
         dataQueue.offerFirst(tmpData);
         bytesToRead = 0;
@@ -40,12 +46,14 @@ public class BufferNew {
     if (isClosed) throw new IOException("BufferNew error");
     ByteBuffer byteBuffer = dataQueue.takeFirst();
     if (isClosed) throw new IOException("BufferNew error");
+    sizeBytes -= byteBuffer.remaining();
     return byteBuffer;
   }
 
   public ByteBuffer readByteArrayBeforeClose() {
     ByteBuffer byteBuffer = ByteBuffer.allocate(Math.max(getSize(), 1));
-    for (ByteBuffer tmpBuffer : dataQueue) byteBuffer.put(tmpBuffer);
+    for (ByteBuffer tmpBuffer : dataQueue) byteBuffer.put(tmpBuffer.duplicate());
+    byteBuffer.flip();
     return byteBuffer;
   }
 
@@ -54,9 +62,12 @@ public class BufferNew {
   }
 
   public int getSize() {
-    int size = 0;
-    for (ByteBuffer byteBuffer : dataQueue) size += byteBuffer.remaining();
-    return size;
+    long s = sizeBytes;
+    return s > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) s;
+  }
+
+  public long getSizeLong() {
+    return sizeBytes;
   }
 
   public void close() {
