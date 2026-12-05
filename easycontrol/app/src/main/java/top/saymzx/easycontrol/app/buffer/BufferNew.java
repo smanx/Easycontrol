@@ -73,6 +73,10 @@ public class BufferNew {
   public void close() {
     if (isClosed) return;
     isClosed = true;
+    // 哨兵字节用于唤醒阻塞中的 read()（takeFirst），必须同步计入 sizeBytes，
+    // 否则 close 后 readByteArrayBeforeClose() 按 getSize() 分配容量会少 1 字节，
+    // 遍历 dataQueue 时多出的哨兵导致 BufferOverflowException（表现为 adb cat/应用列表读取失败）。
+    sizeBytes += 1;
     dataQueue.offer(ByteBuffer.allocate(1));
   }
 
