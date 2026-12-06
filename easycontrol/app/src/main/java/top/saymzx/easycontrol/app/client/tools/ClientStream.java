@@ -204,6 +204,7 @@ public class ClientStream {
   // 把旧的 ControlPacket 命令翻译成 scrcpy control 消息
   public void writeToMain(ByteBuffer byteBuffer) throws Exception {
     if (scrcpyStream == null) return;
+    if (byteBuffer == null) return;
     byteBuffer.rewind();
     int type = byteBuffer.get() & 0xFF;
     switch (type) {

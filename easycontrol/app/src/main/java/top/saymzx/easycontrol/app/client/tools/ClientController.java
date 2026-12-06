@@ -153,7 +153,8 @@ public class ClientController implements TextureView.SurfaceTextureListener {
         default:
           if (byteBuffer == null) break;
         case "writeByteBuffer":
-          clientStream.writeToMain(byteBuffer);
+          // 空载荷直接跳过，避免 writeToMain 内 rewind() 抛 NPE 被误判为连接断开
+          if (byteBuffer != null) clientStream.writeToMain(byteBuffer);
           break;
         case "updateMaxSize":
           updateMaxSize(byteBuffer);

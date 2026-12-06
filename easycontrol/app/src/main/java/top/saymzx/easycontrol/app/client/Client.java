@@ -102,31 +102,37 @@ public class Client {
         if (decoderMax > 0 && targetLong > decoderMax) {
           final int limit = decoderMax;
           // 需要降低：在 UI 线程弹框询问，阻塞等待用户选择
-          final boolean[] choice = {false}; // false=未定, true=已选
           final int[] decision = {0};       // 1=降低, 2=不降低
           final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
           AppData.uiHandler.post(() -> {
-            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
-              .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
-              .setMessage(AppData.mainActivity.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
-              .setCancelable(false)
-              .setPositiveButton(top.saymzx.easycontrol.app.R.string.reduce_yes, (d, w) -> {
-                decision[0] = 1;
-                latch.countDown();
-              })
-              .setNegativeButton(top.saymzx.easycontrol.app.R.string.reduce_no, (d, w) -> {
-                decision[0] = 2;
-                latch.countDown();
-              })
-              .create();
-            dialog.show();
+            try {
+              android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
+                .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
+                .setMessage(AppData.mainActivity.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
+                .setCancelable(false)
+                .setPositiveButton(top.saymzx.easycontrol.app.R.string.reduce_yes, (d, w) -> {
+                  decision[0] = 1;
+                  latch.countDown();
+                })
+                .setNegativeButton(top.saymzx.easycontrol.app.R.string.reduce_no, (d, w) -> {
+                  decision[0] = 2;
+                  latch.countDown();
+                })
+                .create();
+              // 弹框因任何原因消失（Activity 销毁/旋转等）都必须释放阻塞，否则后台线程永久卡死
+              dialog.setOnDismissListener(d -> latch.countDown());
+              dialog.show();
+            } catch (Exception e) {
+              latch.countDown(); // 弹框失败也要释放
+            }
           });
-          latch.await(); // 阻塞后台线程等用户选择（UI 线程回调会 countDown）
+          // 带超时等待：即使弹框异常，也不会永久阻塞后台线程
+          latch.await(60, java.util.concurrent.TimeUnit.SECONDS);
           if (decision[0] == 1) effectiveMaxSize = decoderMax; // 用户同意降低
-          // 不降低：effectiveMaxSize 保持 null，按原配置（可能黑屏，用户已知情）
+          // 不降低或超时/弹框消失：effectiveMaxSize 保持 null，按原配置（可能黑屏，用户已知情）
         }
       } catch (Exception ignored) {
-        // 预检失败（读分辨率异常等）：不干预，按原配置连接
+        // 预检失败：不干预，按原配置连接
       }
       final Integer finalMax = effectiveMaxSize;
       AppData.uiHandler.post(() -> new Client(device, finalMax));
