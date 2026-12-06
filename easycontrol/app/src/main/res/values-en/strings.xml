@@ -12,6 +12,23 @@
   <string name="main_device_type_network">Wireless</string>
   <string name="main_device_type_link">Wired</string>
 
+  <!-- Settings: device list backup -->
+  <string name="set_backup_title">Device List</string>
+  <string name="set_backup_export_file">Export list to file</string>
+  <string name="set_backup_import_file">Import list from file</string>
+  <string name="set_backup_export_clipboard">Copy list to clipboard</string>
+  <string name="set_backup_import_clipboard">Import list from clipboard</string>
+  <string name="backup_import_title">Import mode</string>
+  <string name="backup_import_message">Choose import mode:\nOverwrite: clear current list then import\nMerge: keep current, append by uuid (de-duplicated)</string>
+  <string name="backup_overwrite">Overwrite</string>
+  <string name="backup_merge">Merge</string>
+  <string name="backup_export_success_file">Exported to the selected file</string>
+  <string name="backup_export_success_clipboard">Copied to clipboard</string>
+  <string name="backup_import_success">Imported %1$d devices</string>
+  <string name="backup_export_fail">Export failed</string>
+  <string name="backup_import_fail">Import failed: invalid format</string>
+  <string name="backup_clipboard_empty">Clipboard is empty</string>
+
   <!-- 设置页面 -->
   <string name="set_other_custom_key">Custom ADB key</string>
   <string name="set_other_reset_key">Reset ADB key</string>
@@ -136,6 +153,11 @@
   <string name="toast_no_browser">No default browser</string>
   <string name="toast_address_error">Address format error</string>
   <string name="toast_timeout">Timeout</string>
+  <!-- Ask whether to reduce quality when mirrored resolution exceeds local decoder limit -->
+  <string name="reduce_title">Quality notice</string>
+  <string name="reduce_message">The device screen exceeds this phone\'s decoding capability. Reduce quality for smoother playback?\nReduce: limit the longest side to %1$d (smoother, lower clarity).\nKeep: preserve original quality, but may show black or corrupted frames if decoding fails.</string>
+  <string name="reduce_yes">Reduce quality</string>
+  <string name="reduce_no">Keep and continue</string>
   <string name="toast_connect_server">Failed to connect</string>
   <string name="toast_stream_closed">Disconnected</string>
   <string name="toast_float_per">Need floating window permission</string>

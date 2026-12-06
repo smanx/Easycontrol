@@ -344,4 +344,136 @@ public class DbHelper extends SQLiteOpenHelper {
     }
     return device;
   }
+
+  // ===== 设备列表导入导出（JSON，带版本号）=====
+  private static final int EXPORT_VERSION = 1;
+
+  // 把单个设备显式序列化为 JSONObject（不用反射，避免 R8 混淆字段名）
+  private static org.json.JSONObject deviceToJson(Device d) throws org.json.JSONException {
+    org.json.JSONObject o = new org.json.JSONObject();
+    o.put("uuid", d.uuid);
+    o.put("type", d.type);
+    o.put("name", d.name);
+    o.put("address", d.address);
+    o.put("startApp", d.startApp);
+    o.put("ppi", d.ppi);
+    o.put("adbPort", d.adbPort);
+    o.put("serverPort", d.serverPort);
+    o.put("listenClip", d.listenClip);
+    o.put("isAudio", d.isAudio);
+    o.put("maxSize", d.maxSize);
+    o.put("maxFps", d.maxFps);
+    o.put("maxVideoBit", d.maxVideoBit);
+    o.put("useH265", d.useH265);
+    o.put("connectOnStart", d.connectOnStart);
+    o.put("customResolutionOnConnect", d.customResolutionOnConnect);
+    o.put("wakeOnConnect", d.wakeOnConnect);
+    o.put("lightOffOnConnect", d.lightOffOnConnect);
+    o.put("showNavBarOnConnect", d.showNavBarOnConnect);
+    o.put("changeToFullOnConnect", d.changeToFullOnConnect);
+    o.put("keepWakeOnRunning", d.keepWakeOnRunning);
+    o.put("changeResolutionOnRunning", d.changeResolutionOnRunning);
+    o.put("smallToMiniOnRunning", d.smallToMiniOnRunning);
+    o.put("fullToMiniOnRunning", d.fullToMiniOnRunning);
+    o.put("miniTimeoutOnRunning", d.miniTimeoutOnRunning);
+    o.put("lockOnClose", d.lockOnClose);
+    o.put("lightOnClose", d.lightOnClose);
+    o.put("reconnectOnClose", d.reconnectOnClose);
+    o.put("customResolutionWidth", d.customResolutionWidth);
+    o.put("customResolutionHeight", d.customResolutionHeight);
+    o.put("smallX", d.smallX);
+    o.put("smallY", d.smallY);
+    o.put("smallLength", d.smallLength);
+    o.put("smallXLan", d.smallXLan);
+    o.put("smallYLan", d.smallYLan);
+    o.put("smallLengthLan", d.smallLengthLan);
+    o.put("miniY", d.miniY);
+    o.put("sortOrder", d.sortOrder);
+    return o;
+  }
+
+  // 从 JSONObject 反序列化设备；字段缺失时用默认值，容错
+  private static Device jsonToDevice(org.json.JSONObject o) throws org.json.JSONException {
+    String uuid = o.getString("uuid");
+    int type = o.getInt("type");
+    Device d = new Device(uuid, type);
+    d.name = o.optString("name", uuid);
+    d.address = o.optString("address", "");
+    d.startApp = o.optString("startApp", "");
+    d.ppi = o.optInt("ppi", 0);
+    d.adbPort = o.optInt("adbPort", 5555);
+    d.serverPort = o.optInt("serverPort", 25166);
+    d.listenClip = o.optBoolean("listenClip", true);
+    d.isAudio = o.optBoolean("isAudio", false);
+    d.maxSize = o.optInt("maxSize", 0);
+    d.maxFps = o.optInt("maxFps", 60);
+    d.maxVideoBit = o.optInt("maxVideoBit", 4);
+    d.useH265 = o.optBoolean("useH265", true);
+    d.connectOnStart = o.optBoolean("connectOnStart", false);
+    d.customResolutionOnConnect = o.optBoolean("customResolutionOnConnect", false);
+    d.wakeOnConnect = o.optBoolean("wakeOnConnect", true);
+    d.lightOffOnConnect = o.optBoolean("lightOffOnConnect", false);
+    d.showNavBarOnConnect = o.optBoolean("showNavBarOnConnect", true);
+    d.changeToFullOnConnect = o.optBoolean("changeToFullOnConnect", false);
+    d.keepWakeOnRunning = o.optBoolean("keepWakeOnRunning", true);
+    d.changeResolutionOnRunning = o.optBoolean("changeResolutionOnRunning", false);
+    d.smallToMiniOnRunning = o.optBoolean("smallToMiniOnRunning", false);
+    d.fullToMiniOnRunning = o.optBoolean("fullToMiniOnRunning", true);
+    d.miniTimeoutOnRunning = o.optBoolean("miniTimeoutOnRunning", false);
+    d.lockOnClose = o.optBoolean("lockOnClose", true);
+    d.lightOnClose = o.optBoolean("lightOnClose", false);
+    d.reconnectOnClose = o.optBoolean("reconnectOnClose", false);
+    d.customResolutionWidth = o.optInt("customResolutionWidth", 1080);
+    d.customResolutionHeight = o.optInt("customResolutionHeight", 2400);
+    d.smallX = o.optInt("smallX", 200);
+    d.smallY = o.optInt("smallY", 200);
+    d.smallLength = o.optInt("smallLength", 800);
+    d.smallXLan = o.optInt("smallXLan", 200);
+    d.smallYLan = o.optInt("smallYLan", 200);
+    d.smallLengthLan = o.optInt("smallLengthLan", 800);
+    d.miniY = o.optInt("miniY", 200);
+    d.sortOrder = o.optInt("sortOrder", 0);
+    return d;
+  }
+
+  // 导出全部设备为 JSON 字符串（含版本号）
+  public String exportDevicesJson() throws org.json.JSONException {
+    org.json.JSONObject root = new org.json.JSONObject();
+    root.put("version", EXPORT_VERSION);
+    org.json.JSONArray arr = new org.json.JSONArray();
+    for (Device d : getAll()) arr.put(deviceToJson(d));
+    root.put("devices", arr);
+    return root.toString(2);
+  }
+
+  // 导入设备。overwrite=true 覆盖现有；false 按 uuid 去重合并。返回导入条数。
+  public int importDevicesJson(String json, boolean overwrite) throws org.json.JSONException {
+    org.json.JSONObject root = new org.json.JSONObject(json);
+    org.json.JSONArray arr = root.getJSONArray("devices");
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      if (overwrite) db.delete(tableName, null, null);
+      int count = 0;
+      for (int i = 0; i < arr.length(); i++) {
+        Device d = jsonToDevice(arr.getJSONObject(i));
+        if (overwrite) {
+          db.insert(tableName, null, getValues(d));
+          count++;
+        } else {
+          // 合并：uuid 不存在才插入
+          try (Cursor c = db.query(tableName, new String[]{"uuid"}, "uuid=?", new String[]{d.uuid}, null, null, null)) {
+            if (!c.moveToFirst()) {
+              db.insert(tableName, null, getValues(d));
+              count++;
+            }
+          }
+        }
+      }
+      db.setTransactionSuccessful();
+      return count;
+    } finally {
+      db.endTransaction();
+    }
+  }
 }

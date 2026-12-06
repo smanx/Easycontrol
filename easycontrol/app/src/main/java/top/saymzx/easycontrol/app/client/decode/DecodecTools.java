@@ -73,18 +73,16 @@ public class DecodecTools {
 
   /**
    * 获取当前视频解码器能安全处理的最大边长。
-   * 取宽/高能力上限的较小者并对齐到 64——因为 scrcpy 的 max_size 限制的是“长边”，
+   * 取宽/高能力上限的较小者——因为 scrcpy 的 max_size 限制的是"长边"，
    * 只有把长边压到 min(宽上限,高上限)，短边才必然同时落在宽、高上限内。
    * 老设备（如骁龙410，能力 1920x1088）会得到 1088，避免镜像投屏 1080x2400 超出高上限而 OMX_ErrorHardware 黑屏。
-   * 检测失败回退 1080（保守值）。
+   *
+   * 检测失败回退 4096（而非 1080）：真正能读到能力值的设备不受影响；
+   * 只有在能力查询异常/解码器名匹配失败时才回退，此时不应把强设备误判为低能力（误触发"降低画质"提示）。
+   * 不做静态缓存：换设备、改 H265 开关、解码器状态变化后都能重新检测，避免旧结果固化。
    */
-  private static Integer cachedMaxAvc = null;
-  private static Integer cachedMaxHevc = null;
-
   public static int getVideoDecoderMaxDimension(boolean h265) {
-    Integer cached = h265 ? cachedMaxHevc : cachedMaxAvc;
-    if (cached != null) return cached;
-    int result = 1080;
+    int result = 4096;
     try {
       String codecName = getVideoDecoder(h265);
       if (codecName != null && !codecName.isEmpty()) {
@@ -99,17 +97,15 @@ public class DecodecTools {
           int maxH = vc.getSupportedHeights().getUpper();
           int min = Math.min(maxW, maxH);
           if (min >= 480) {
-            // 向下对齐到 64，避免对齐问题
-            result = (min / 64) * 64;
+            // 向下对齐到 16（而非 64）：减少不必要的画质损失，同时又满足多数解码器的对齐要求
+            result = (min / 16) * 16;
           }
           break;
         }
       }
     } catch (Throwable ignored) {
-      result = 1080;
+      result = 4096;
     }
-    if (h265) cachedMaxHevc = result;
-    else cachedMaxAvc = result;
     return result;
   }
 }

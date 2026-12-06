@@ -42,6 +42,11 @@ public class ClientStream {
   private static final int timeoutDelay = 1000 * 15;
 
   public ClientStream(Device device, MyInterface.MyFunctionBoolean handle) {
+    this(device, handle, null);
+  }
+
+  // maxSizeOverride：Client 层预检+用户弹框决定后的有效 max_size（null=按 device 原配置）
+  public ClientStream(Device device, MyInterface.MyFunctionBoolean handle, Integer maxSizeOverride) {
     // 超时
     Thread timeOutThread = new Thread(() -> {
       try {
@@ -57,7 +62,7 @@ public class ClientStream {
       try {
         adb = AdbTools.connectADB(device);
         // ========== scrcpy 后端 ==========
-        scrcpyStream = new ScrcpyStream(device, device.isAudio);
+        scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride);
         handle.run(true);
       } catch (Exception e) {
         PublicTools.logToast("stream", e.toString(), true);

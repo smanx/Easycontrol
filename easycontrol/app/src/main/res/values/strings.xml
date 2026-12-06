@@ -12,6 +12,23 @@
   <string name="main_device_type_network">无线连接</string>
   <string name="main_device_type_link">有线连接</string>
 
+  <!-- 设置页面：设备列表导入导出 -->
+  <string name="set_backup_title">设备列表</string>
+  <string name="set_backup_export_file">导出列表到文件</string>
+  <string name="set_backup_import_file">从文件导入列表</string>
+  <string name="set_backup_export_clipboard">复制列表到剪贴板</string>
+  <string name="set_backup_import_clipboard">从剪贴板导入列表</string>
+  <string name="backup_import_title">导入方式</string>
+  <string name="backup_import_message">选择导入方式：\n覆盖：清空现有列表后导入\n合并：保留现有，按 uuid 去重追加</string>
+  <string name="backup_overwrite">覆盖</string>
+  <string name="backup_merge">合并</string>
+  <string name="backup_export_success_file">已导出到所选文件</string>
+  <string name="backup_export_success_clipboard">已复制到剪贴板</string>
+  <string name="backup_import_success">已导入 %1$d 个设备</string>
+  <string name="backup_export_fail">导出失败</string>
+  <string name="backup_import_fail">导入失败：格式错误</string>
+  <string name="backup_clipboard_empty">剪贴板为空</string>
+
   <!-- 设置页面 -->
   <string name="set_other_custom_key">自定义密钥</string>
   <string name="set_other_reset_key">重置密钥</string>
@@ -137,6 +154,11 @@
   <string name="toast_no_browser">没有默认浏览器</string>
   <string name="toast_address_error">地址格式错误</string>
   <string name="toast_timeout">超时</string>
+  <!-- 镜像投屏分辨率超过本机解码上限时的询问 -->
+  <string name="reduce_title">画质提示</string>
+  <string name="reduce_message">被控端画面超过本机解码能力，是否降低画质以保证流畅？\n降低：画面最长边限制到 %1$d，更流畅但清晰度下降。\n不降低：保持原始画质，但解码能力不足时可能黑屏或花屏。</string>
+  <string name="reduce_yes">降低画质</string>
+  <string name="reduce_no">不降低，继续</string>
   <string name="toast_connect_server">连接被控端失败</string>
   <string name="toast_stream_closed">连接断开</string>
   <string name="toast_float_per">需要悬浮窗权限</string>

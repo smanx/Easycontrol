@@ -1,8 +1,12 @@
 name: Build Android APK
 
-# 手动点击 Run workflow 触发，或推送代码（任意分支）后自动触发
+# 触发条件：
+# - 推送 tag（任意 tag）时自动打包，作为正式 Release
+# - 手动点击 Run workflow 时打包，作为 prerelease
 on:
   push:
+    tags:
+      - '**'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +41,39 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      # 解析 tag / 版本号 / 是否 prerelease，供后续步骤使用
+      - name: Resolve build metadata
+        id: meta
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            # tag 可能带 v 前缀（如 v1.6.0），APP 内 versionName 取去掉 v 的纯版本号
+            VERSION="${TAG#v}"
+            PRERELEASE="false"
+            ON_TAG="true"
+          else
+            # 手动触发：用源码里的 versionName，tag 用 manual-<run number> 保证唯一
+            TAG="manual-${GITHUB_RUN_NUMBER}"
+            VERSION="$(grep -oP 'versionName "\K[^"]+' app/build.gradle | head -1)"
+            PRERELEASE="true"
+            ON_TAG="false"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "on_tag=${ON_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved: tag=${TAG}, version=${VERSION}, prerelease=${PRERELEASE}, on_tag=${ON_TAG}"
+
+      # tag 触发：把 build.gradle 的 versionName 改成 tag 对应版本，
+      # 保证 APP 设置界面显示的版本号与 tag 完全一致
+      - name: Align versionName to tag
+        if: steps.meta.outputs.on_tag == 'true'
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION}\"/" app/build.gradle
+          echo "versionName after alignment:"
+          grep -n 'versionName' app/build.gradle | head -1
+
       - name: Build release APK
         run: |
           # Maven Central 偶发 429 限流（GitHub 共享 IP），重试最多 3 次
@@ -58,8 +95,9 @@ jobs:
       - name: Sign APK with fixed keystore
         run: |
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle | head -1)
-          APK_NAME="Easycontrol-v${VERSION}-build${{ github.run_number }}.apk"
+          TAG="${{ steps.meta.outputs.tag }}"
+          # 输出包名包含 tag（如 Easycontrol-v1.6.0.apk / Easycontrol-manual-23.apk）
+          APK_NAME="Easycontrol-${TAG}.apk"
           "$BUILD_TOOLS_DIR/zipalign" -f -p 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk \
             app/build/outputs/apk/release/app-release-aligned.apk
@@ -76,18 +114,33 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.APK_NAME }}
-          path: easycontrol/app/build/outputs/apk/release/Easycontrol-v*.apk
+          path: easycontrol/app/build/outputs/apk/release/Easycontrol-*.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          ON_TAG: ${{ steps.meta.outputs.on_tag }}
         run: |
-          VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle | head -1)
-          TAG="v${VERSION}-build${{ github.run_number }}"
-          APK=$(ls app/build/outputs/apk/release/Easycontrol-v*.apk | head -1)
-          gh release create "$TAG" \
-            "$APK" \
-            --title "Easycontrol v${VERSION} (构建 #${{ github.run_number }})" \
-            --generate-notes
+          APK=$(ls app/build/outputs/apk/release/Easycontrol-*.apk | head -1)
+          # 同一 tag 重新触发时，先删掉旧 Release 避免 create 失败
+          gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes || true
+          if [ "$ON_TAG" = "true" ]; then
+            TITLE="Easycontrol ${VERSION} (tag ${TAG})"
+          else
+            TITLE="Easycontrol ${VERSION} (手动构建 #${GITHUB_RUN_NUMBER})"
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release create "$TAG" "$APK" \
+              --title "$TITLE" \
+              --prerelease \
+              --generate-notes
+          else
+            gh release create "$TAG" "$APK" \
+              --title "$TITLE" \
+              --generate-notes
+          fi

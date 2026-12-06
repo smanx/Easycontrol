@@ -1,13 +1,10 @@
 package top.saymzx.easycontrol.app.scrcpy;
 
-import android.widget.Toast;
-
 import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.adb.Adb;
 import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
-import top.saymzx.easycontrol.app.client.decode.DecodecTools;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 
@@ -41,6 +38,12 @@ public class ScrcpyStream {
   public final String startAppPackage;
 
   public ScrcpyStream(Device device, boolean withAudio) throws Exception {
+    this(device, withAudio, null);
+  }
+
+  // maxSizeOverride：由 Client 层连接前预检 + 用户弹框决定后的有效 max_size；
+  // null 表示按 device 原配置（向后兼容）。
+  public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride) throws Exception {
     adb = AdbTools.connectADB(device);
     // 控制通道独立连接：失败则回退到共享 adb，保证功能可用（只是没有分离收益）
     Adb tmpControl = null;
@@ -72,17 +75,9 @@ public class ScrcpyStream {
     // （如骁龙410 仅支持 1920x1088）导致 OMX_ErrorHardware 黑屏。
     // 动态检测本机解码器安全边长，镜像时把 max_size 限制到该值，让 server 先缩放再编码。
     // 单应用投屏不动（尺寸由自定义分辨率控制，已验证正常）。
-    if ("".equals(singleApp)) {
-      int decoderMax = DecodecTools.getVideoDecoderMaxDimension(device.useH265);
-      if (decoderMax > 0 && (maxSize == 0 || maxSize > decoderMax)) {
-        maxSize = decoderMax;
-        // 提示用户：画质被自动降级以适配本机解码能力（这是告知，不是需用户确认的决策）。
-        // 构造在后台线程，切到 UI 线程弹长时长 Toast。
-        AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext,
-          "已自动降低画质以适配本机解码能力（最长边限制为 " + decoderMax + "）",
-          Toast.LENGTH_LONG).show());
-      }
-    }
+    // 分辨率降级决策已上移到 Client 层：连接前预检被控端分辨率，若超过本机解码上限则弹框
+    // 询问用户，用户选择后的有效 max_size 通过 maxSizeOverride 传入，这里直接采用。
+    if (maxSizeOverride != null) maxSize = maxSizeOverride;
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;

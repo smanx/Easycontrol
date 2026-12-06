@@ -29,6 +29,11 @@ public class Client {
   private Device device;
 
   public Client(Device device) {
+    this(device, null);
+  }
+
+  // maxSizeOverride：连接前预检+用户弹框决定后的有效 max_size（null=按 device 原配置）
+  public Client(Device device, Integer maxSizeOverride) {
     if (allClient.containsKey(device.uuid)) return;
     this.device = device;
     Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(AppData.mainActivity);
@@ -53,7 +58,7 @@ public class Client {
         if (!isTempDevice && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
       }
       if (loading.second.isShowing()) loading.second.cancel();
-    });
+    }, maxSizeOverride);
   }
 
   public static void startDevice(Device device) {
@@ -68,7 +73,78 @@ public class Client {
       }
       return;
     }
-    new Client(device);
+    // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
+    // 只在镜像投屏（startApp 为空）判断；单应用投屏尺寸由自定义分辨率控制，不参与。
+    preCheckQuality(device);
+  }
+
+  // 预检分辨率是否需要降低，需要则在 UI 线程弹框，用户选择后再真正连接。
+  private static void preCheckQuality(Device device) {
+    boolean isMirror = device.startApp == null || device.startApp.isEmpty();
+    if (!isMirror) {
+      new Client(device);
+      return;
+    }
+    new Thread(() -> {
+      Integer effectiveMaxSize = null; // null=按 device 原配置（不降低）
+      int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265);
+      try {
+        int targetLong = 0;
+        if (device.maxSize > 0) {
+          // 用户手动设了分辨率：目标长边即为该值
+          targetLong = device.maxSize;
+        } else {
+          // 跟随分辨率：读被控端主屏长边（wm size 输出如 "Physical size: 1080x2400"）
+          top.saymzx.easycontrol.app.adb.Adb adb = AdbTools.connectADB(device);
+          String size = adb.runAdbCmd("wm size");
+          targetLong = parseWmSizeLong(size);
+        }
+        if (decoderMax > 0 && targetLong > decoderMax) {
+          final int limit = decoderMax;
+          // 需要降低：在 UI 线程弹框询问，阻塞等待用户选择
+          final boolean[] choice = {false}; // false=未定, true=已选
+          final int[] decision = {0};       // 1=降低, 2=不降低
+          final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+          AppData.uiHandler.post(() -> {
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
+              .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
+              .setMessage(AppData.mainActivity.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
+              .setCancelable(false)
+              .setPositiveButton(top.saymzx.easycontrol.app.R.string.reduce_yes, (d, w) -> {
+                decision[0] = 1;
+                latch.countDown();
+              })
+              .setNegativeButton(top.saymzx.easycontrol.app.R.string.reduce_no, (d, w) -> {
+                decision[0] = 2;
+                latch.countDown();
+              })
+              .create();
+            dialog.show();
+          });
+          latch.await(); // 阻塞后台线程等用户选择（UI 线程回调会 countDown）
+          if (decision[0] == 1) effectiveMaxSize = decoderMax; // 用户同意降低
+          // 不降低：effectiveMaxSize 保持 null，按原配置（可能黑屏，用户已知情）
+        }
+      } catch (Exception ignored) {
+        // 预检失败（读分辨率异常等）：不干预，按原配置连接
+      }
+      final Integer finalMax = effectiveMaxSize;
+      AppData.uiHandler.post(() -> new Client(device, finalMax));
+    }, "easycontrol-precheck").start();
+  }
+
+  // 从 "wm size" 输出解析长边（取 Physical/Override 中的较大边）
+  private static int parseWmSizeLong(String output) {
+    if (output == null) return 0;
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*x\\s*(\\d+)").matcher(output);
+    int max = 0;
+    while (m.find()) {
+      try {
+        max = Math.max(max, Math.max(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))));
+      } catch (NumberFormatException ignored) {
+      }
+    }
+    return max;
   }
 
   public static Device getDevice(String uuid) {
