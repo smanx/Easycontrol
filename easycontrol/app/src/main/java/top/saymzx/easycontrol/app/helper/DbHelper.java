@@ -14,8 +14,8 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
-  // 升到 27：新增 sortOrder 列（设备列表拖动排序）
-  private static final int version = 27;
+  // 升到 28：新增 screenOffOnClose 列（断开时息屏）
+  private static final int version = 28;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -52,6 +52,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("fullToMiniOnRunning integer,");
     stringBuilder.append("miniTimeoutOnRunning integer,");
     stringBuilder.append("lockOnClose integer,");
+    stringBuilder.append("screenOffOnClose integer,");
     stringBuilder.append("lightOnClose integer,");
     stringBuilder.append("reconnectOnClose integer,");
     stringBuilder.append("customResolutionWidth integer,");
@@ -176,6 +177,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("fullToMiniOnRunning", device.fullToMiniOnRunning ? 1 : 0);
     values.put("miniTimeoutOnRunning", device.miniTimeoutOnRunning ? 1 : 0);
     values.put("lockOnClose", device.lockOnClose ? 1 : 0);
+    values.put("screenOffOnClose", device.screenOffOnClose ? 1 : 0);
     values.put("lightOnClose", device.lightOnClose ? 1 : 0);
     values.put("reconnectOnClose", device.reconnectOnClose ? 1 : 0);
     values.put("customResolutionWidth", device.customResolutionWidth);
@@ -292,6 +294,10 @@ public class DbHelper extends SQLiteOpenHelper {
           device.lockOnClose = cursor.getInt(i) == 1;
           break;
         }
+        case "screenOffOnClose": {
+          device.screenOffOnClose = cursor.getInt(i) == 1;
+          break;
+        }
         case "lightOnClose": {
           device.lightOnClose = cursor.getInt(i) == 1;
           break;
@@ -377,6 +383,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("fullToMiniOnRunning", d.fullToMiniOnRunning);
     o.put("miniTimeoutOnRunning", d.miniTimeoutOnRunning);
     o.put("lockOnClose", d.lockOnClose);
+    o.put("screenOffOnClose", d.screenOffOnClose);
     o.put("lightOnClose", d.lightOnClose);
     o.put("reconnectOnClose", d.reconnectOnClose);
     o.put("customResolutionWidth", d.customResolutionWidth);
@@ -420,7 +427,8 @@ public class DbHelper extends SQLiteOpenHelper {
     d.smallToMiniOnRunning = o.optBoolean("smallToMiniOnRunning", false);
     d.fullToMiniOnRunning = o.optBoolean("fullToMiniOnRunning", true);
     d.miniTimeoutOnRunning = o.optBoolean("miniTimeoutOnRunning", false);
-    d.lockOnClose = o.optBoolean("lockOnClose", true);
+    d.lockOnClose = o.optBoolean("lockOnClose", false);
+    d.screenOffOnClose = o.optBoolean("screenOffOnClose", false);
     d.lightOnClose = o.optBoolean("lightOnClose", false);
     d.reconnectOnClose = o.optBoolean("reconnectOnClose", false);
     d.customResolutionWidth = o.optInt("customResolutionWidth", 1080);

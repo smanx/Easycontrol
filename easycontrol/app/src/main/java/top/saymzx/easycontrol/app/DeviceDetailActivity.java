@@ -93,10 +93,36 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_small_to_mini_on_running), getString(R.string.device_small_to_mini_on_running_detail), device.smallToMiniOnRunning, isChecked -> device.smallToMiniOnRunning = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_full_to_mini_on_running), getString(R.string.device_full_to_mini_on_running_detail), device.fullToMiniOnRunning, isChecked -> device.fullToMiniOnRunning = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_mini_timeout_on_running), getString(R.string.device_mini_timeout_on_running_detail), device.miniTimeoutOnRunning, isChecked -> device.miniTimeoutOnRunning = isChecked).getRoot());
-    // 断开时操作
+    // 断开时操作：锁定 / 息屏 / 恢复背光 三者互斥
     activityDeviceDetailBinding.layoutOnClose.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnCloseSub.setVisibility(activityDeviceDetailBinding.layoutOnCloseSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_lock_on_close), getString(R.string.device_lock_on_close_detail), device.lockOnClose, isChecked -> device.lockOnClose = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_light_on_close), getString(R.string.device_light_on_close_detail), device.lightOnClose, isChecked -> device.lightOnClose = isChecked).getRoot());
+    // 三个开关的 binding，用于互斥（勾选一个时取消另外两个）
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] lockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] screenOffCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] lightCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    lockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_lock_on_close), getString(R.string.device_lock_on_close_detail), device.lockOnClose, isChecked -> {
+      device.lockOnClose = isChecked;
+      if (isChecked) { // 互斥：取消息屏、恢复背光
+        if (screenOffCard[0] != null) screenOffCard[0].itemSwitch.setChecked(false);
+        if (lightCard[0] != null) lightCard[0].itemSwitch.setChecked(false);
+      }
+    });
+    screenOffCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_screen_off_on_close), getString(R.string.device_screen_off_on_close_detail), device.screenOffOnClose, isChecked -> {
+      device.screenOffOnClose = isChecked;
+      if (isChecked) { // 互斥：取消锁定、恢复背光
+        lockCard[0].itemSwitch.setChecked(false);
+        if (lightCard[0] != null) lightCard[0].itemSwitch.setChecked(false);
+      }
+    });
+    lightCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_light_on_close), getString(R.string.device_light_on_close_detail), device.lightOnClose, isChecked -> {
+      device.lightOnClose = isChecked;
+      if (isChecked) { // 互斥：取消锁定、息屏
+        lockCard[0].itemSwitch.setChecked(false);
+        screenOffCard[0].itemSwitch.setChecked(false);
+      }
+    });
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(lockCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(screenOffCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(lightCard[0].getRoot());
     activityDeviceDetailBinding.layoutOnCloseSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_reconnect_on_close), getString(R.string.device_reconnect_on_close_detail), device.reconnectOnClose, isChecked -> device.reconnectOnClose = isChecked).getRoot());
     // 参数
     activityDeviceDetailBinding.layoutOption.setOnClickListener(v -> activityDeviceDetailBinding.layoutOptionSub.setVisibility(activityDeviceDetailBinding.layoutOptionSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));

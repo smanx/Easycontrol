@@ -108,10 +108,12 @@
   <string name="device_listen_clip_on_running_detail">运行时同步剪切板</string>
 
   <string name="device_on_close">断开时操作</string>
-  <string name="device_lock_on_close">断开时锁定</string>
-  <string name="device_lock_on_close_detail">断开时自动锁定被控端，设置此项后“断开时恢复背光”功能失效</string>
+  <string name="device_lock_on_close">断开时锁屏</string>
+  <string name="device_lock_on_close_detail">断开时按电源键锁定被控端（会触发系统锁屏），默认关闭；与息屏、恢复背光互斥</string>
+  <string name="device_screen_off_on_close">断开时息屏</string>
+  <string name="device_screen_off_on_close_detail">断开时只关闭被控端屏幕背光，不触发系统锁屏；与锁屏、恢复背光互斥</string>
   <string name="device_light_on_close">断开时恢复背光</string>
-  <string name="device_light_on_close_detail">断开时自动恢复被控端背光</string>
+  <string name="device_light_on_close_detail">断开时自动恢复被控端背光；与锁屏、息屏互斥</string>
   <string name="device_reconnect_on_close">自动重连</string>
   <string name="device_reconnect_on_close_detail">当意外断开时，自动重新连接</string>
 

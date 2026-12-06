@@ -189,7 +189,8 @@ public class Client {
       // 延迟执行：断开瞬间 server cleanUp 会熄屏（power_off_on_close），系统也可能因解锁/媒体路由点亮屏幕，
       // 这些动作时序不可控。等它们都完成后（约 1.5s）再执行断开时操作，确保是最后一步、不被覆盖。
       if (device.lockOnClose) {
-        // 断开时锁定：延时后若屏幕还亮着则按电源键熄屏锁定
+        // 断开时锁屏：若屏幕还亮着则按电源键熄灭锁定。
+        // 主要靠 ScrcpyStream 的 power_off_on_close 让 server cleanUp 主动熄屏（不点亮），这里做兜底。
         AdbTools.runOnceCmd(device,
           "sleep 1.5; dumpsys power | grep -q 'mWakefulness=Awake' && input keyevent 26", ignored -> { });
       } else if (device.lightOnClose) {

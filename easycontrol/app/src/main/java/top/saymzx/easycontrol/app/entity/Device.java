@@ -32,7 +32,9 @@ public class Device {
   public boolean smallToMiniOnRunning = false;
   public boolean fullToMiniOnRunning = true;
   public boolean miniTimeoutOnRunning = false;
-  public boolean lockOnClose = true;
+  // 断开时操作三者互斥：锁定（按电源键触发 keyguard）、息屏（仅关背光不锁屏）、恢复背光
+  public boolean lockOnClose = false;   // 断开时锁定：默认关闭
+  public boolean screenOffOnClose = false; // 断开时息屏：默认关闭（power_off_on_close 关背光，不锁屏）
   public boolean lightOnClose = false;
   public boolean reconnectOnClose = false;
   public int customResolutionWidth = 1080;
@@ -91,6 +93,7 @@ public class Device {
     newDevice.fullToMiniOnRunning = fullToMiniOnRunning;
     newDevice.miniTimeoutOnRunning = miniTimeoutOnRunning;
     newDevice.lockOnClose = lockOnClose;
+    newDevice.screenOffOnClose = screenOffOnClose;
     newDevice.lightOnClose = lightOnClose;
     newDevice.reconnectOnClose = reconnectOnClose;
 

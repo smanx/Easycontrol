@@ -107,10 +107,12 @@
   <string name="device_listen_clip_on_running_detail">Listen and sync clipboard</string>
 
   <string name="device_on_close">Set action on close</string>
-  <string name="device_lock_on_close">Lock</string>
-  <string name="device_lock_on_close_detail">Lock remote device when disconnected, the "Reset backlight" function becomes invalid when this item is set.</string>
+  <string name="device_lock_on_close">Lock screen on disconnect</string>
+  <string name="device_lock_on_close_detail">Press power key to lock the remote device when disconnected (triggers keyguard), off by default; mutually exclusive with screen off and restore backlight.</string>
+  <string name="device_screen_off_on_close">Screen off on disconnect</string>
+  <string name="device_screen_off_on_close_detail">Turn off the remote device\'s backlight when disconnected without triggering keyguard; mutually exclusive with lock screen and restore backlight.</string>
   <string name="device_light_on_close">Reset backlight</string>
-  <string name="device_light_on_close_detail">Restore remote device\'s backlight when disconnected (ignored when auto lock is enabled)</string>
+  <string name="device_light_on_close_detail">Restore remote device\'s backlight when disconnected; mutually exclusive with lock screen and screen off.</string>
   <string name="device_reconnect_on_close">Auto reconnect</string>
   <string name="device_reconnect_on_close_detail">Auto reconnect to remote device when accidentally disconnected</string>
 
