@@ -32,6 +32,10 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
 public class FullActivity extends Activity implements SensorEventListener {
+  // 旋转屏幕会重建 Activity，用 savedInstanceState 保存运行时导航条显示状态，
+  // 避免被 device.showNavBarOnConnect 的持久配置重置
+  private static final String KEY_NAV_BAR_SHOWN = "nav_bar_shown";
+
   private boolean isClose = false;
   private Device device;
   private ClientController clientController;
@@ -69,9 +73,12 @@ public class FullActivity extends Activity implements SensorEventListener {
     if (device == null || clientController == null) return;
     clientController.setFullView(this);
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-    // 初始化
+    // 初始化：旋转重建时优先恢复运行时导航条状态，否则用连接配置的默认值
     activityFullBinding.barView.setVisibility(View.GONE);
-    setNavBarHide(device.showNavBarOnConnect);
+    boolean initNavBarShown = device.showNavBarOnConnect;
+    if (savedInstanceState != null && savedInstanceState.containsKey(KEY_NAV_BAR_SHOWN))
+      initNavBarShown = savedInstanceState.getBoolean(KEY_NAV_BAR_SHOWN);
+    setNavBarHide(initNavBarShown);
     autoRotate = AppData.setting.getAutoRotate();
     activityFullBinding.buttonAutoRotate.setImageResource(autoRotate ? R.drawable.un_auto : R.drawable.auto);
     if (!Objects.equals(device.startApp, "")) {
@@ -236,6 +243,13 @@ public class FullActivity extends Activity implements SensorEventListener {
         tips.edit().putBoolean("more_longpress", true).apply();
       }
     }
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle outState) {
+    super.onSaveInstanceState(outState);
+    // 保存运行时导航条状态，旋转重建后恢复（用户手动隐藏的不应被持久配置重置）
+    outState.putBoolean(KEY_NAV_BAR_SHOWN, navBarShown);
   }
 
   private void changeBarView() {
