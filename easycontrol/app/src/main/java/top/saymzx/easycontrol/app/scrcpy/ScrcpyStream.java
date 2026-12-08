@@ -4,6 +4,7 @@ import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.adb.Adb;
 import top.saymzx.easycontrol.app.buffer.BufferStream;
+import top.saymzx.easycontrol.app.client.decode.DecodecTools;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
@@ -92,7 +93,8 @@ public class ScrcpyStream {
        .append("max_size=").append(maxSize).append(" ")
        .append("video_bit_rate=").append(device.maxVideoBit * 1000000L).append(" ")
        .append("max_fps=").append(device.maxFps).append(" ")
-       .append("video_codec=h264 ")
+       // 视频编码格式：按配置的"使用H265"决定，设备不支持 H265 硬解时回退 H264 避免花屏。
+        .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265()) ? "h265" : "h264").append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
        .append("audio_codec=raw ")
        // 关键帧间隔从默认 10s 缩短到 2s：偶发解码错误/旋转后能更快用新关键帧恢复，

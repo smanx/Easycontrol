@@ -31,6 +31,7 @@ import top.saymzx.easycontrol.app.client.view.FullActivity;
 import top.saymzx.easycontrol.app.client.view.MiniView;
 import top.saymzx.easycontrol.app.client.view.SmallView;
 import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.scrcpy.VideoStats;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
@@ -519,7 +520,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     }
   }
 
-  // 组装性能信息文本（帧率 + 速率 + 分辨率），更新到已注册的 TextView
+  // 组装性能信息文本（帧率 + 速率 + 分辨率 + 解码信息），更新到已注册的 TextView
   private void updatePerfText() {
     android.widget.TextView tv = perfTextViewRef == null ? null : perfTextViewRef.get();
     if (tv == null) return;
@@ -527,6 +528,19 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     sb.append("FPS: ").append(lastFps).append("  ");
     sb.append(String.format(java.util.Locale.US, "%.2f", lastMbps)).append("Mbps");
     if (videoSize != null) sb.append('\n').append(videoSize.first).append('x').append(videoSize.second);
+    // 视频格式 + 硬解/软解
+    sb.append(" · ").append(VideoStats.getCodec()).append(' ')
+      .append(VideoStats.isHardware() ? "硬解" : "软解");
+    // 解码耗时 + 丢帧 + 解码错误
+    sb.append('\n').append("解码 ").append(VideoStats.getDecodeLatencyMs()).append("ms")
+      .append("  丢帧 ").append(VideoStats.getDroppedFrames())
+      .append("  错误 ").append(VideoStats.getDecodeErrors());
+    // 解码器名称（过长时截断，避免撑宽菜单）
+    String name = VideoStats.getCodecName();
+    if (name != null && !name.isEmpty()) {
+      if (name.length() > 32) name = name.substring(name.length() - 32);
+      sb.append('\n').append(name);
+    }
     AppData.uiHandler.post(() -> tv.setText(sb.toString()));
   }
 

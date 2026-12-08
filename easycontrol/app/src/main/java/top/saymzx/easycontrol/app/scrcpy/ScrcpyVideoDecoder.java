@@ -9,6 +9,8 @@ import android.view.Surface;
 import androidx.annotation.NonNull;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import top.saymzx.easycontrol.app.client.decode.DecodecTools;
@@ -26,6 +28,8 @@ public class ScrcpyVideoDecoder {
   private int width;
   private int height;
   private final Object lock = new Object();
+  // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，输出时按 pts 取回算差值
+  private final Map<Long, Long> decodeStartTime = new ConcurrentHashMap<>();
   // 只渲染最新帧：连续到达的输出帧只显示最后一帧，其余丢弃（解码已完成，丢显示帧不影响参考链）。
   // 与"输入侧丢帧会破坏 H.264 参考链导致花屏"本质不同，这里丢弃的是解码后的显示缓冲。
   private int pendingOutputIndex = -1;
@@ -64,6 +68,12 @@ public class ScrcpyVideoDecoder {
     @Override
     public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
       synchronized (lock) {
+        // 解码耗时：用 pts 取回入队时刻，算送入到解码完成的时间
+        Long start = decodeStartTime.remove(info.presentationTimeUs);
+        if (start != null) {
+          long costNs = System.nanoTime() - start;
+          if (costNs >= 0 && costNs < 5_000_000_000L) VideoStats.addDecodeSample(costNs / 1000);
+        }
         // 已重建解码器：旧 codec 的输出直接丢弃，避免混用
         if (codec != decodec) {
           try { codec.releaseOutputBuffer(outIndex, false); } catch (IllegalStateException ignored) { }
@@ -72,6 +82,7 @@ public class ScrcpyVideoDecoder {
         // 有一帧还没渲染：先丢弃旧的，只保留最新
         if (pendingOutputIndex >= 0 && pendingOutputIndex != outIndex) {
           try { codec.releaseOutputBuffer(pendingOutputIndex, false); } catch (IllegalStateException ignored) { }
+          VideoStats.addDroppedFrame();
         }
         pendingOutputIndex = outIndex;
         // 取消尚未执行的渲染任务，只把"渲染最新帧"排一次。
@@ -87,7 +98,9 @@ public class ScrcpyVideoDecoder {
     }
 
     @Override
-    public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) { }
+    public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) {
+      VideoStats.addDecodeError();
+    }
 
     @Override
     public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) {
@@ -115,12 +128,20 @@ public class ScrcpyVideoDecoder {
     this.playHandler = playHandler;
     this.width = width;
     this.height = height;
+    VideoStats.reset();
     createDecoder(csd0, csd1);
   }
 
   private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
     String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
     String codecName = DecodecTools.getVideoDecoder(h265);
+    // 记录解码器信息供性能面板显示：名称含 google/android 的是软解，否则视为硬解；
+    // 名称为空表示 fallback 到 createDecoderByType（可能是软解）
+    boolean hw = codecName != null && !codecName.isEmpty()
+      && !codecName.toLowerCase(java.util.Locale.ROOT).contains("google")
+      && !codecName.toLowerCase(java.util.Locale.ROOT).contains("android");
+    VideoStats.setDecoder(codecName == null || codecName.isEmpty() ? mime : codecName,
+      hw, h265 ? "H265" : "H264");
     MediaCodec newDecoder = (codecName != null && !codecName.isEmpty())
       ? MediaCodec.createByCodecName(codecName) : MediaCodec.createDecoderByType(mime);
 
@@ -155,6 +176,7 @@ public class ScrcpyVideoDecoder {
         old = decodec;
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
+        decodeStartTime.clear();
         pendingOutputIndex = -1;
         if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       }
@@ -189,6 +211,9 @@ public class ScrcpyVideoDecoder {
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
+        // 记录入队时刻，输出时按 pts 算解码耗时
+        decodeStartTime.put(ptsUs, System.nanoTime());
+        if (decodeStartTime.size() > 64) decodeStartTime.clear();
         return;
       } catch (IllegalStateException ignored) {
         return;
@@ -202,6 +227,7 @@ public class ScrcpyVideoDecoder {
       old = decodec;
       decodec = null;
       inputQueue.clear();
+      decodeStartTime.clear();
       pendingOutputIndex = -1;
       if (playHandler != null) playHandler.removeCallbacks(renderLatest);
     }
