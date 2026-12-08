@@ -179,6 +179,12 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   private void otherService() {
+    // 检测 ADB 连接是否被系统切断（国产 ROM 后台会强制重置后台 app 的 socket）。
+    // control 流被关说明整条 ADB 连接已断，触发自动重连；此检测不受网络限制影响（纯本地状态）。
+    if (clientStream != null && clientStream.isConnectionLost()) {
+      Client.requestReconnect(device.uuid);
+      return; // 不再排下一轮心跳，重连会重建 controller
+    }
     handleAction("checkClipBoard", null, 0);
     handleAction("keepAlive", null, 0);
     handleAction("checkSizeAndSite", null, 0);

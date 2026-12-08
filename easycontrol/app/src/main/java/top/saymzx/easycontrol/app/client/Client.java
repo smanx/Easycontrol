@@ -20,6 +20,9 @@ import top.saymzx.easycontrol.app.helper.ViewTools;
 
 public class Client {
   private static final HashMap<String, Client> allClient = new HashMap<>();
+  // 自动重连冷却：避免后台被 ROM 反复切断时疯狂重连
+  private static final HashMap<String, Long> lastReconnectTime = new HashMap<>();
+  private static final long RECONNECT_COOLDOWN_MS = 10000;
   private boolean isClosed = false;
 
   // 组件
@@ -41,6 +44,8 @@ public class Client {
     // 连接
     clientStream = new ClientStream(device, bool -> {
       if (bool) {
+        // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
+        KeepAliveService.acquire(AppData.applicationContext);
         allClient.put(device.uuid, this);
         // 控制器、播放器
         clientController = new ClientController(device, clientStream, () -> clientPlayer = new ClientPlayer(device.uuid, clientStream));
@@ -76,6 +81,23 @@ public class Client {
     // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
     // 只在镜像投屏（startApp 为空）判断；单应用投屏尺寸由自定义分辨率控制，不参与。
     preCheckQuality(device);
+  }
+
+  // 连接被系统切断后自动重连（带冷却），不弹误导的"连接断开"错误。
+  // 由 ClientController.otherService 检测到 control 流关闭时调用。
+  public static void requestReconnect(String uuid) {
+    Long last = lastReconnectTime.get(uuid);
+    long now = System.currentTimeMillis();
+    if (last != null && now - last < RECONNECT_COOLDOWN_MS) return;
+    lastReconnectTime.put(uuid, now);
+    Client client = allClient.get(uuid);
+    if (client == null || client.isClosed) return;
+    final Device device = client.device;
+    // 清理旧连接（传 null 避免弹"连接断开"错误），再重新连接
+    AppData.uiHandler.post(() -> {
+      client.close(null);
+      startDevice(device);
+    });
   }
 
   // 预检分辨率是否需要降低，需要则在 UI 线程弹框，用户选择后再真正连接。
@@ -184,6 +206,8 @@ public class Client {
   private void close(ByteBuffer byteBuffer) {
     if (isClosed) return;
     isClosed = true;
+    // 投屏保活：减少引用，最后一个连接断开时停止前台服务、释放锁
+    KeepAliveService.release(AppData.applicationContext);
     // 临时设备
     boolean isTempDevice = device.isTempDevice();
     // 更新数据库

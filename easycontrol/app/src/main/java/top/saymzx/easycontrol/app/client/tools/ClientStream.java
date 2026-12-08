@@ -35,6 +35,14 @@ public class ClientStream {
   // scrcpy 后端
   private ScrcpyStream scrcpyStream;
   public ScrcpyStream getScrcpyStream() { return scrcpyStream; }
+
+  // 检测 ADB 连接是否已丢失：被控端休眠/系统后台管控会重置 TCP socket，
+  // 此时 Adb.handleIn 异常关闭所有 BufferStream，controlStream.isClosed() 变 true。
+  public boolean isConnectionLost() {
+    if (isClose) return true;
+    if (scrcpyStream == null) return false; // 还在连接中，不算丢失
+    return scrcpyStream.isClosed || scrcpyStream.controlStream == null || scrcpyStream.controlStream.isClosed();
+  }
   private static final String serverName = "/data/local/tmp/easycontrol_server_" + BuildConfig.VERSION_CODE + ".jar";
   private static final boolean supportH265 = DecodecTools.isSupportH265();
   private static final boolean supportOpus = DecodecTools.isSupportOpus();

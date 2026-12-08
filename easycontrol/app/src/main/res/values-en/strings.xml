@@ -143,6 +143,11 @@
   <string name="set_device_button_clone">Clone</string>
   <string name="device_clone_suffix"> Clone</string>
 
+  <!-- Foreground service notification for casting keep-alive -->
+  <string name="keepalive_channel_name">Casting service</string>
+  <string name="keepalive_notification_title">Easycontrol is casting</string>
+  <string name="keepalive_notification_text">Tap to return to Easycontrol</string>
+
   <!-- 加载中模块 -->
   <string name="loading_text">Loading</string>
 

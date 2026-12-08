@@ -144,6 +144,11 @@
   <string name="set_device_button_clone">克隆</string>
   <string name="device_clone_suffix"> 克隆</string>
 
+  <!-- 投屏保活前台服务通知 -->
+  <string name="keepalive_channel_name">投屏服务</string>
+  <string name="keepalive_notification_title">易控正在投屏</string>
+  <string name="keepalive_notification_text">点击返回易控</string>
+
   <!-- 加载中模块 -->
   <string name="loading_text">加加加加载中</string>
 
