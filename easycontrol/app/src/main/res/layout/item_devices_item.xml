@@ -59,15 +59,6 @@
       android:textColor="@color/onCardBackground"
       android:textSize="@dimen/middleFont"
       tools:ignore="HardcodedText" />
-
-    <!-- 投屏中标识：纯绿色圆点，无文字；投屏时显示 -->
-    <View
-      android:id="@+id/casting_tag"
-      android:layout_width="10dp"
-      android:layout_height="10dp"
-      android:layout_marginTop="5dp"
-      android:background="@drawable/casting_dot"
-      android:visibility="gone" />
   </LinearLayout>
 
   <!-- 拖动排序把手：按住它上下拖动可调整设备顺序，不影响卡片点击/长按 -->

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 投屏中标识：圆角绿色描边，作为卡片前景叠加；alpha 由代码做呼吸动画 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+  android:shape="rectangle">
+  <corners android:radius="@dimen/cron" />
+  <stroke
+    android:width="2dp"
+    android:color="@color/onColor5" />
+  <solid android:color="@android:color/transparent" />
+</shape>

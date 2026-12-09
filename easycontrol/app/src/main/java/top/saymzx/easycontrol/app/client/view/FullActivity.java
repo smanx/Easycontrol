@@ -2,15 +2,12 @@ package top.saymzx.easycontrol.app.client.view;
 
 import android.app.Activity;
 import android.content.pm.ActivityInfo;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -40,21 +37,26 @@ public class FullActivity extends Activity implements SensorEventListener {
   private boolean light = true;
   private PerfHud perfHud;
 
-  // 左上角三点按钮：导航条隐藏时才启用——短按透传点击给被控端、长按展开控制条。
-  // 导航条显示时保持原行为（点击展开控制条），因为此时 navBar 自带返回键。
-  private final Handler moreHandler = new Handler(Looper.getMainLooper());
+  // 悬浮控制按钮：半透明可拖动，单击展开控制条（原三点按钮的长按事件）
   private boolean navBarShown = true;
-  private boolean morePressed = false;
-  private boolean moreLongPressed = false;
   private boolean moreMoved = false;
-  private float moreDownX, moreDownY;
+  private float moreDownX, moreDownY;         // 按下时的屏幕坐标（rawX/rawY）
+  private int moreBaseLeft, moreBaseTop;       // 按下时按钮的 margin
   private int touchSlop;
-  private final Runnable moreLongPress = () -> {
-    if (morePressed) {
-      moreLongPressed = true;
-      changeBarView();
-    }
-  };
+
+  // 悬浮按钮空闲自动淡化：几秒不操作变透明，点击/拖动时恢复
+  private static final long MORE_FADE_DELAY = 3000L;
+  private static final float MORE_FADE_ALPHA = 0.3f;
+  private final Runnable fadeMoreRunnable = () ->
+    activityFullBinding.buttonMore.animate().alpha(MORE_FADE_ALPHA).setDuration(400).start();
+
+  // 恢复悬浮按钮不透明并重新计时；控制条展开时保持不透明
+  private void wakeMore() {
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+    if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
+      AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+  }
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -90,12 +92,13 @@ public class FullActivity extends Activity implements SensorEventListener {
     clientController.registerPerfHud(perfHud);
     // 页面自动旋转
     AppData.sensorManager.registerListener(this, AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
+    // 悬浮按钮空闲自动淡化计时
+    wakeMore();
   }
 
   @Override
   protected void onPause() {
-    moreHandler.removeCallbacks(moreLongPress);
-    morePressed = false;
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     AppData.sensorManager.unregisterListener(this);
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
     else if (!isClose) clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
@@ -168,44 +171,42 @@ public class FullActivity extends Activity implements SensorEventListener {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
-    // 左上角三点按钮：
-    // - 导航条显示时：navBar 自带返回键，保持原行为——点击展开控制条
-    // - 导航条隐藏时：短按透传点击给被控端（可点被控端左上角返回），长按展开控制条
+    // 悬浮控制按钮（替代原固定角落的三点按钮）：
+    // 单击 → 展开控制条（原三点按钮的长按事件）；按住拖动 → 移动按钮位置
     activityFullBinding.buttonMore.setOnTouchListener((v, event) -> {
-      if (navBarShown) {
-        // 导航条显示：只在抬起时展开控制条，不拦截、不透传
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) changeBarView();
-        return true;
-      }
-      // 导航条隐藏：短按透传 / 长按展开
+      android.view.ViewGroup.MarginLayoutParams lp =
+        (android.view.ViewGroup.MarginLayoutParams) v.getLayoutParams();
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
-          morePressed = true;
-          moreLongPressed = false;
+          wakeMore(); // 触摸即恢复不透明并重置计时
           moreMoved = false;
-          moreDownX = event.getX();
-          moreDownY = event.getY();
-          moreHandler.removeCallbacks(moreLongPress);
-          moreHandler.postDelayed(moreLongPress, ViewConfiguration.getLongPressTimeout());
+          moreDownX = event.getRawX();
+          moreDownY = event.getRawY();
+          moreBaseLeft = lp.leftMargin;
+          moreBaseTop = lp.topMargin;
           return true;
         case MotionEvent.ACTION_MOVE:
-          // 手指明显移动则取消长按，标记为已移动（避免抬起时的短按透传误触发）
-          if (morePressed && !moreLongPressed
-              && (Math.abs(event.getX() - moreDownX) > touchSlop
-              || Math.abs(event.getY() - moreDownY) > touchSlop)) {
-            moreMoved = true;
-            moreHandler.removeCallbacks(moreLongPress);
+          wakeMore(); // 拖动期间持续保持不透明
+          if (Math.abs(event.getRawX() - moreDownX) > touchSlop
+              || Math.abs(event.getRawY() - moreDownY) > touchSlop) moreMoved = true;
+          if (moreMoved) {
+            // 用 raw 坐标增量直接改 margin，实现跟随手指拖动
+            lp.leftMargin = (int) (moreBaseLeft + event.getRawX() - moreDownX);
+            lp.topMargin = (int) (moreBaseTop + event.getRawY() - moreDownY);
+            // 限制在屏幕内，至少露出一半可拖回
+            int half = v.getWidth() / 2;
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getMetrics(dm);
+            lp.leftMargin = Math.max(-v.getWidth() + half, Math.min(lp.leftMargin, dm.widthPixels - half));
+            lp.topMargin = Math.max(0, Math.min(lp.topMargin, dm.heightPixels - half));
+            v.setLayoutParams(lp);
           }
           return true;
         case MotionEvent.ACTION_UP:
-          moreHandler.removeCallbacks(moreLongPress);
-          if (morePressed && !moreLongPressed && !moreMoved)
-            clientController.forwardClick(event.getRawX(), event.getRawY());
-          morePressed = false;
+          wakeMore();
+          if (!moreMoved) changeBarView(); // 单击（未拖动）→ 展开控制条
           return true;
         case MotionEvent.ACTION_CANCEL:
-          moreHandler.removeCallbacks(moreLongPress);
-          morePressed = false;
           return true;
       }
       return true;
@@ -224,19 +225,20 @@ public class FullActivity extends Activity implements SensorEventListener {
     activityFullBinding.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
     activityFullBinding.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
-    activityFullBinding.buttonMore.setImageTintList(ColorStateList.valueOf(getResources().getColor(isShow ? R.color.onCardBackground : R.color.onBlackBacnground)));
-    // 导航条被隐藏时，三点按钮改为短按透传/长按展开，首次这样操作时提示一次
-    if (!isShow) {
-      android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
-      if (!tips.getBoolean("more_longpress", false)) {
-        Toast.makeText(this, "短按左上角可点击被控端，长按展开控制条", Toast.LENGTH_LONG).show();
-        tips.edit().putBoolean("more_longpress", true).apply();
-      }
+    // 悬浮控制按钮首次显示时提示一次用法
+    android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
+    if (!tips.getBoolean("floating_more", false)) {
+      Toast.makeText(this, "单击悬浮按钮展开控制条，按住可拖动位置", Toast.LENGTH_LONG).show();
+      tips.edit().putBoolean("floating_more", true).apply();
     }
   }
 
   private void changeBarView() {
     boolean toShowView = activityFullBinding.barView.getVisibility() == View.GONE;
+    // 控制条展开期间悬浮按钮保持不透明；收起后恢复计时自动淡化
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+    if (!toShowView) AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
     boolean isLandscape = lastOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || lastOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
     ViewTools.viewAnim(activityFullBinding.barView, toShowView, 0, PublicTools.dp2px(40f) * (isLandscape ? -1 : 1), (isStart -> {
       if (isStart && toShowView) activityFullBinding.barView.setVisibility(View.VISIBLE);

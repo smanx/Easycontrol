@@ -84,17 +84,20 @@
     </LinearLayout>
   </LinearLayout>
 
+  <!-- 全屏悬浮控制按钮：半透明圆底、可拖动；单击展开控制条（原三点按钮长按事件） -->
   <ImageView
-    android:background="@drawable/button_click"
+    android:background="@drawable/floating_more_bg"
     android:id="@+id/button_more"
-    android:layout_width="60dp"
-    android:layout_height="40dp"
-    android:layout_gravity="bottom|start"
+    android:layout_width="44dp"
+    android:layout_height="44dp"
+    android:layout_gravity="top|start"
+    android:layout_marginStart="8dp"
+    android:layout_marginTop="8dp"
     android:focusable="false"
-    android:padding="2dp"
-    android:paddingStart="20dp"
-    android:src="@drawable/more"
-    android:tint="@color/onCardBackground" />
+    android:padding="10dp"
+    android:src="@drawable/bars"
+    android:tint="@color/onBlackBacnground"
+    tools:ignore="ContentDescription" />
 
   <LinearLayout
     android:id="@+id/bar_view"

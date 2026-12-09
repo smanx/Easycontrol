@@ -78,6 +78,8 @@ public class Client {
         // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
         KeepAliveService.acquire(AppData.applicationContext);
         allClient.put(device.uuid, this);
+        // 投屏连接建立：刷新设备列表，立即显示投屏中流动边框
+        notifyDeviceListUpdated();
         // 控制器、播放器
         clientController = new ClientController(device, clientStream, () -> clientPlayer = new ClientPlayer(device.uuid, clientStream));
         // 临时设备
@@ -210,11 +212,13 @@ public class Client {
           // 需要降低：在 UI 线程弹框询问，阻塞等待用户选择
           final int[] decision = {0};       // 1=降低, 2=不降低
           final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+          // 弹框依附发起投屏的界面（CastActivity），否则会被前台的投屏选择界面盖住，用户看不到、像假死
+          final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
           AppData.uiHandler.post(() -> {
             try {
-              android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
+              android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(dialogHost)
                 .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
-                .setMessage(AppData.mainActivity.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
+                .setMessage(dialogHost.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
                 .setCancelable(false)
                 .setPositiveButton(top.saymzx.easycontrol.app.R.string.reduce_yes, (d, w) -> {
                   decision[0] = 1;
@@ -257,6 +261,16 @@ public class Client {
       }
     }
     return max;
+  }
+
+  // 通知设备列表刷新“投屏中”标识（连接建立/关闭时调用）
+  private static void notifyDeviceListUpdated() {
+    AppData.uiHandler.post(() -> {
+      android.content.Intent intent = new android.content.Intent(
+        top.saymzx.easycontrol.app.helper.MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
+      intent.setPackage(AppData.applicationContext.getPackageName());
+      AppData.applicationContext.sendBroadcast(intent);
+    });
   }
 
   // 设备是否正在投屏（列表标识用）
@@ -362,6 +376,8 @@ public class Client {
     // 更新数据库：ephemeral 是投屏方式选择临时 clone 的配置，不写回设备默认配置
     if (!isTempDevice && !device.ephemeral) AppData.dbHelper.update(device);
     allClient.remove(device.uuid);
+    // 投屏连接关闭：刷新设备列表，立即移除投屏中流动边框（无需跳转页面/onResume）
+    notifyDeviceListUpdated();
     // 运行断开时操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
     // 之前通过 handleAction 异步 post 到 handler，紧接着就关闭了组件，消息来不及发出去导致失效。
     if (!isTempDevice) {

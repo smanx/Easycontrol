@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 全屏悬浮控制按钮：半透明深色圆底 + 点击高亮 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+  android:color="#33FFFFFF">
+  <item>
+    <shape android:shape="oval">
+      <solid android:color="#66000000" />
+    </shape>
+  </item>
+</ripple>

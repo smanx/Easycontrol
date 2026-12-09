@@ -6,11 +6,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.animation.ValueAnimator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.Toast;
 
@@ -50,6 +53,8 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
   public static class ViewHolder extends RecyclerView.ViewHolder {
     final ItemDevicesItemBinding binding;
+    // 投屏中流动边框动画（复用时先停旧动画）
+    ValueAnimator castingAnimator;
 
     ViewHolder(ItemDevicesItemBinding binding) {
       super(binding.getRoot());
@@ -80,10 +85,27 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     devicesItemBinding.deviceIcon.setImageResource(device.isNetworkDevice() ? R.drawable.wifi : R.drawable.link);
     devicesItemBinding.deviceType.setText(context.getString(device.isNetworkDevice() ? R.string.main_device_type_network : R.string.main_device_type_link));
     devicesItemBinding.deviceName.setText(device.name);
-    // 投屏中标识：该设备正在投屏时显示标记
-    devicesItemBinding.castingTag.setVisibility(
-      top.saymzx.easycontrol.app.client.Client.isCasting(device.uuid) ? View.VISIBLE : View.GONE);
     View root = devicesItemBinding.getRoot();
+    // 投屏中标识：整卡片流动呼吸的绿色描边（替代原来的小绿点）
+    if (holder.castingAnimator != null) {
+      holder.castingAnimator.cancel();
+      holder.castingAnimator = null;
+    }
+    if (Client.isCasting(device.uuid)) {
+      // 用独立 GradientDrawable 做描边，避免共享 drawable 导致多卡片动画串扰
+      GradientDrawable border = (GradientDrawable) context.getDrawable(R.drawable.casting_border).mutate();
+      border.setAlpha(255);
+      root.setBackground(border);
+      ValueAnimator anim = ValueAnimator.ofInt(70, 255);
+      anim.setDuration(1500);
+      anim.setRepeatCount(ValueAnimator.INFINITE);
+      anim.setRepeatMode(ValueAnimator.RESTART);
+      anim.addUpdateListener(a -> border.setAlpha((Integer) a.getAnimatedValue()));
+      anim.start();
+      holder.castingAnimator = anim;
+    } else {
+      root.setBackground(context.getDrawable(R.drawable.device_item_background));
+    }
     // 按压反馈：按下轻微缩小，抬起带回弹，点击/滚动都有灵动反馈
     final boolean[] longPressTriggered = {false};
     root.setOnTouchListener((v, event) -> {
