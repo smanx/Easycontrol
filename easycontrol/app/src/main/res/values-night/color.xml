@@ -14,6 +14,9 @@
   <color name="alert">#ca5357</color>
   <color name="onAlert">#ded8d8</color>
 
+  <!-- 按钮点击高亮（夜间：半透明白） -->
+  <color name="buttonPressed">#4DFFFFFF</color>
+
   <!-- 客户端界面色彩 -->
   <color name="clientBar">#828282</color>
 

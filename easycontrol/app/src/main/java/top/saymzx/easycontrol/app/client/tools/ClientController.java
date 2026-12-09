@@ -32,22 +32,30 @@ import top.saymzx.easycontrol.app.client.view.MiniView;
 import top.saymzx.easycontrol.app.client.view.SmallView;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.scrcpy.VideoStats;
+import top.saymzx.easycontrol.app.scrcpy.RemoteStats;
+import top.saymzx.easycontrol.app.client.view.PerfHud;
+import top.saymzx.easycontrol.app.helper.PerfHudItems;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
 public class ClientController implements TextureView.SurfaceTextureListener {
   private final Device device;
+  // 导航条显示状态：全屏/小窗切换时共享同一份运行时状态，避免被连接配置重置
+  private boolean navBarShown = true;
   private final ClientStream clientStream;
   private final MyInterface.MyFunction handle;
   private final TextureView textureView = new TextureView(AppData.applicationContext);
   private SurfaceTexture surfaceTexture;
-  // 投屏性能信息（FPS/速率/分辨率），由全屏/小窗的按钮弹框订阅显示
+  // 投屏性能信息（FPS/速率/分辨率），由全屏/小窗的 HUD 订阅显示
   private long fpsFrameCount = 0;
   private long fpsLastTime = 0;
   private int lastFps = 0;
   private double lastMbps = 0;
-  private java.lang.ref.WeakReference<android.widget.TextView> perfTextViewRef;
+  private java.lang.ref.WeakReference<PerfHud> perfHudRef;
+  // 远端性能采集线程（低频 3s，按需执行，HUD 关闭或不勾选远端项时不产生开销）
+  private volatile boolean remoteCollectStop = false;
+  private Thread remoteCollectThread;
 
   // 网络传输速率（Mbps），由 ScrcpyPlayer 每秒更新
   public void setBitrate(double mbps) {
@@ -55,14 +63,14 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     updatePerfText();
   }
 
-  // 按钮弹框注册一个 TextView 来显示性能信息
-  public void registerPerfTextView(android.widget.TextView tv) {
-    perfTextViewRef = new java.lang.ref.WeakReference<>(tv);
+  // HUD 注册进来接收性能信息
+  public void registerPerfHud(PerfHud hud) {
+    perfHudRef = new java.lang.ref.WeakReference<>(hud);
     updatePerfText();
   }
 
-  public void unregisterPerfTextView(android.widget.TextView tv) {
-    if (perfTextViewRef != null && perfTextViewRef.get() == tv) perfTextViewRef = null;
+  public void unregisterPerfHud(PerfHud hud) {
+    if (perfHudRef != null && perfHudRef.get() == hud) perfHudRef = null;
   }
 
   private SmallView smallView;
@@ -81,6 +89,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
 
   public ClientController(Device device, ClientStream clientStream, MyInterface.MyFunction handle) {
     this.device = device;
+    this.navBarShown = device.showNavBarOnConnect;
     this.clientStream = clientStream;
     this.handle = handle;
     mainThread.start();
@@ -89,6 +98,11 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     setTouchListener();
     // 启动子服务
     mainHandler.post(this::otherService);
+    // 启动远端性能采集（低频、按需）
+    RemoteStats.reset();
+    remoteCollectThread = new Thread(this::remoteCollectLoop, "easycontrol-remote-stats");
+    remoteCollectThread.setDaemon(true);
+    remoteCollectThread.start();
   }
 
   public void handleAction(String action, ByteBuffer byteBuffer, int delay) {
@@ -190,6 +204,14 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     handleAction("keepAlive", null, 0);
     handleAction("checkSizeAndSite", null, 0);
     mainHandler.postDelayed(this::otherService, 2000);
+  }
+
+  public boolean isNavBarShown() {
+    return navBarShown;
+  }
+
+  public void setNavBarShown(boolean shown) {
+    this.navBarShown = shown;
   }
 
   public void setFullView(FullActivity fullView) {
@@ -308,8 +330,9 @@ public class ClientController implements TextureView.SurfaceTextureListener {
 
   public void close() {
     hide();
+    remoteCollectStop = true;
     mainThread.quitSafely();
-    if (perfTextViewRef != null) perfTextViewRef.clear();
+    if (perfHudRef != null) perfHudRef.clear();
     if (surfaceTexture != null) surfaceTexture.release();
   }
 
@@ -520,28 +543,206 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     }
   }
 
-  // 组装性能信息文本（帧率 + 速率 + 分辨率 + 解码信息），更新到已注册的 TextView
-  private void updatePerfText() {
-    android.widget.TextView tv = perfTextViewRef == null ? null : perfTextViewRef.get();
-    if (tv == null) return;
-    StringBuilder sb = new StringBuilder();
-    sb.append("FPS: ").append(lastFps).append("  ");
-    sb.append(String.format(java.util.Locale.US, "%.2f", lastMbps)).append("Mbps");
-    if (videoSize != null) sb.append('\n').append(videoSize.first).append('x').append(videoSize.second);
-    // 视频格式 + 硬解/软解
-    sb.append(" · ").append(VideoStats.getCodec()).append(' ')
-      .append(VideoStats.isHardware() ? "硬解" : "软解");
-    // 解码耗时 + 丢帧 + 解码错误
-    sb.append('\n').append("解码 ").append(VideoStats.getDecodeLatencyMs()).append("ms")
-      .append("  丢帧 ").append(VideoStats.getDroppedFrames())
-      .append("  错误 ").append(VideoStats.getDecodeErrors());
-    // 解码器名称（过长时截断，避免撑宽菜单）
-    String name = VideoStats.getCodecName();
-    if (name != null && !name.isEmpty()) {
-      if (name.length() > 32) name = name.substring(name.length() - 32);
-      sb.append('\n').append(name);
+  // 远端性能采集循环：每 3 秒检查一次，仅当 HUD 开启且勾选了对应项时才执行 shell
+  private void remoteCollectLoop() {
+    while (!remoteCollectStop) {
+      try {
+        Thread.sleep(3000);
+      } catch (InterruptedException e) {
+        break;
+      }
+      if (remoteCollectStop) break;
+      try {
+        collectRemoteIfNeeded();
+      } catch (Exception ignored) {
+        // 断开或命令失败时静默，下一轮重试；连接断开由 otherService 负责重连
+      }
     }
-    AppData.uiHandler.post(() -> tv.setText(sb.toString()));
+  }
+
+  private void collectRemoteIfNeeded() throws Exception {
+    if (!AppData.setting.getPerfHudEnabled()) return;
+    if (clientStream == null || clientStream.isConnectionLost()) return;
+    String sel = AppData.setting.getPerfHudItems();
+    if (sel == null || sel.isEmpty()) return;
+    boolean any = false;
+
+    if (PerfHudItems.has(sel, "cpu")) {
+      String out = safeShell("dumpsys cpuinfo");
+      if (out != null) {
+        for (String line : out.split("\n")) {
+          if (line.trim().startsWith("Load:")) {
+            RemoteStats.setCpuLoad(line.trim().substring(5).trim());
+            break;
+          }
+        }
+      }
+      any = true;
+    }
+    if (PerfHudItems.has(sel, "mem")) {
+      String out = safeShell("cat /proc/meminfo | grep -E 'MemTotal|MemAvailable'");
+      if (out != null) {
+        long total = -1, avail = -1;
+        for (String line : out.split("\n")) {
+          String[] parts = line.trim().split("\\s+");
+          if (parts.length < 2) continue;
+          try {
+            if (parts[0].startsWith("MemTotal:")) total = Long.parseLong(parts[1]);
+            else if (parts[0].startsWith("MemAvailable:")) avail = Long.parseLong(parts[1]);
+          } catch (Exception ignored) {}
+        }
+        if (total > 0) {
+          String mem = (avail >= 0 ? (avail / 1024) + "M/" : "") + (total / 1024) + "M";
+          RemoteStats.setMemory(mem);
+        }
+      }
+      any = true;
+    }
+    if (PerfHudItems.has(sel, "battery") || PerfHudItems.has(sel, "temp") || PerfHudItems.has(sel, "charging")) {
+      String out = safeShell("dumpsys battery | grep -E 'level:|temperature:|status:|AC powered:|USB powered:'");
+      if (out != null) {
+        int level = -1;
+        float temp = -1;
+        StringBuilder charge = new StringBuilder();
+        for (String line : out.split("\n")) {
+          String s = line.trim();
+          if (s.startsWith("level:")) {
+            try { level = Integer.parseInt(s.substring(6).trim()); } catch (Exception ignored) {}
+          } else if (s.startsWith("temperature:")) {
+            try { temp = Integer.parseInt(s.substring(12).trim()) / 10f; } catch (Exception ignored) {}
+          } else if (s.equals("AC powered: true")) charge.append("AC ");
+          else if (s.equals("USB powered: true")) charge.append("USB ");
+          else if (s.startsWith("status:")) {
+            try {
+              int st = Integer.parseInt(s.substring(7).trim());
+              if (st == 2) charge.append("放电");
+              else if (st == 5) charge.append("满电");
+            } catch (Exception ignored) {}
+          }
+        }
+        RemoteStats.setBattery(level, temp, charge.toString().trim());
+      }
+      any = true;
+    }
+    if (PerfHudItems.has(sel, "wifi")) {
+      String out = safeShell("dumpsys wifi | grep -m1 'RSSI:'");
+      if (out != null) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("RSSI: (-?\\d+)").matcher(out);
+        if (m.find()) {
+          try { RemoteStats.setWifiRssi(Integer.parseInt(m.group(1))); } catch (Exception ignored) {}
+        }
+      }
+      any = true;
+    }
+    if (PerfHudItems.has(sel, "ping")) {
+      // 仅在勾选“网络延迟”且 HUD 启用时测；用主控 IP 在被控端 ping
+      java.util.ArrayList<String> ips = PublicTools.getLocalIp().first;
+      if (ips != null && !ips.isEmpty()) {
+        String out = safeShell("ping -c 1 -W 1 " + ips.get(0));
+        if (out != null) {
+          java.util.regex.Matcher m = java.util.regex.Pattern.compile("time=([0-9.]+) ms").matcher(out);
+          if (m.find()) {
+            try { RemoteStats.setPingMs(Math.round(Double.parseDouble(m.group(1)))); } catch (Exception ignored) {}
+          }
+        }
+      }
+      any = true;
+    }
+    if (any) AppData.uiHandler.post(this::updatePerfText);
+  }
+
+  // shell 命令失败不抛出，返回 null
+  private String safeShell(String cmd) {
+    try {
+      return clientStream.runShell(cmd);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  // 按用户勾选组装性能信息文本，推送给已注册的 HUD（每项一行，横条样式由 HUD 合并为单行）
+  private void updatePerfText() {
+    PerfHud hud = perfHudRef == null ? null : perfHudRef.get();
+    if (hud == null) return;
+    String sel = AppData.setting.getPerfHudItems();
+    boolean showTitle = AppData.setting.getPerfHudShowTitle();
+    StringBuilder sb = new StringBuilder();
+    boolean first = true;
+    if (PerfHudItems.has(sel, "fps")) { if (showTitle) sb.append("FPS: "); sb.append(lastFps); first = false; }
+    if (PerfHudItems.has(sel, "bitrate")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("码率 ");
+      sb.append(String.format(java.util.Locale.US, "%.2f", lastMbps)).append("Mbps"); first = false;
+    }
+    if (PerfHudItems.has(sel, "resolution") && videoSize != null) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("分辨率 ");
+      sb.append(videoSize.first).append('x').append(videoSize.second); first = false;
+    }
+    if (PerfHudItems.has(sel, "codec")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("格式 ");
+      sb.append(VideoStats.getCodec()); first = false;
+    }
+    if (PerfHudItems.has(sel, "hwdec")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("解码方式 ");
+      sb.append(VideoStats.isHardware() ? "硬解" : "软解"); first = false;
+    }
+    if (PerfHudItems.has(sel, "decode")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("解码 ");
+      sb.append(VideoStats.getDecodeLatencyMs()).append("ms"); first = false;
+    }
+    if (PerfHudItems.has(sel, "dropped")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("丢帧 ");
+      sb.append(VideoStats.getDroppedFrames()); first = false;
+    }
+    if (PerfHudItems.has(sel, "errors")) {
+      if (!first) sb.append('\n');
+      if (showTitle) sb.append("错误 ");
+      sb.append(VideoStats.getDecodeErrors()); first = false;
+    }
+    if (PerfHudItems.has(sel, "name")) {
+      String name = VideoStats.getCodecName();
+      if (name != null && !name.isEmpty()) {
+        if (!first) sb.append('\n');
+        if (name.length() > 32) name = name.substring(name.length() - 32);
+        if (showTitle) sb.append("解码器 ");
+        sb.append(name);
+      }
+    }
+    // ===== 远端性能（按需采集，3 秒刷新）=====
+    if (PerfHudItems.has(sel, "cpu")) {
+      String v = RemoteStats.getCpuLoad();
+      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("CPU "); sb.append(v); first = false; }
+    }
+    if (PerfHudItems.has(sel, "mem")) {
+      String v = RemoteStats.getMemory();
+      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("内存 "); sb.append(v); first = false; }
+    }
+    if (PerfHudItems.has(sel, "battery")) {
+      int lv = RemoteStats.getBatteryLevel();
+      if (lv >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("电量 "); sb.append(lv).append('%'); first = false; }
+    }
+    if (PerfHudItems.has(sel, "temp")) {
+      float t = RemoteStats.getTemperature();
+      if (t >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("温度 "); sb.append(String.format(java.util.Locale.US, "%.1f", t)).append("℃"); first = false; }
+    }
+    if (PerfHudItems.has(sel, "charging")) {
+      String v = RemoteStats.getCharging();
+      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("充电 "); sb.append(v); first = false; }
+    }
+    if (PerfHudItems.has(sel, "wifi")) {
+      int r = RemoteStats.getWifiRssi();
+      if (r != Integer.MIN_VALUE) { if (!first) sb.append('\n'); if (showTitle) sb.append("WiFi "); sb.append(r).append("dBm"); first = false; }
+    }
+    if (PerfHudItems.has(sel, "ping")) {
+      long p = RemoteStats.getPingMs();
+      if (p >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("延迟 "); sb.append(p).append("ms"); first = false; }
+    }
+    AppData.uiHandler.post(() -> hud.updateText(sb.toString()));
   }
 
 }

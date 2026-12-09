@@ -32,17 +32,13 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
 public class FullActivity extends Activity implements SensorEventListener {
-  // 旋转屏幕会重建 Activity，用 savedInstanceState 保存运行时导航条显示状态，
-  // 避免被 device.showNavBarOnConnect 的持久配置重置
-  private static final String KEY_NAV_BAR_SHOWN = "nav_bar_shown";
-
   private boolean isClose = false;
   private Device device;
   private ClientController clientController;
   private ActivityFullBinding activityFullBinding;
   private boolean autoRotate;
   private boolean light = true;
-  private android.widget.TextView perfTextView;
+  private PerfHud perfHud;
 
   // 左上角三点按钮：导航条隐藏时才启用——短按透传点击给被控端、长按展开控制条。
   // 导航条显示时保持原行为（点击展开控制条），因为此时 navBar 自带返回键。
@@ -73,12 +69,8 @@ public class FullActivity extends Activity implements SensorEventListener {
     if (device == null || clientController == null) return;
     clientController.setFullView(this);
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-    // 初始化：旋转重建时优先恢复运行时导航条状态，否则用连接配置的默认值
     activityFullBinding.barView.setVisibility(View.GONE);
-    boolean initNavBarShown = device.showNavBarOnConnect;
-    if (savedInstanceState != null && savedInstanceState.containsKey(KEY_NAV_BAR_SHOWN))
-      initNavBarShown = savedInstanceState.getBoolean(KEY_NAV_BAR_SHOWN);
-    setNavBarHide(initNavBarShown);
+    setNavBarHide(clientController.isNavBarShown());
     autoRotate = AppData.setting.getAutoRotate();
     activityFullBinding.buttonAutoRotate.setImageResource(autoRotate ? R.drawable.un_auto : R.drawable.auto);
     if (!Objects.equals(device.startApp, "")) {
@@ -92,17 +84,10 @@ public class FullActivity extends Activity implements SensorEventListener {
     // 更新textureView
     activityFullBinding.textureViewLayout.addView(clientController.getTextureView(), 0);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
-    // 在按钮弹框里显示 FPS/分辨率
-    perfTextView = new android.widget.TextView(this);
-    perfTextView.setTextColor(getResources().getColor(top.saymzx.easycontrol.app.R.color.onBackground));
-    perfTextView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
-    perfTextView.setGravity(android.view.Gravity.CENTER);
-    int pad = PublicTools.dp2px(4f);
-    perfTextView.setPadding(pad, pad, pad, pad);
-    activityFullBinding.barView.addView(perfTextView, 0, new android.widget.LinearLayout.LayoutParams(
-      android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-      android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
-    clientController.registerPerfTextView(perfTextView);
+    // 性能信息 HUD：覆盖在投屏画面顶部，可拖动，样式/开关由全局设置控制
+    perfHud = new PerfHud(this);
+    perfHud.attach((android.view.ViewGroup) activityFullBinding.getRoot(), false, null);
+    clientController.registerPerfHud(perfHud);
     // 页面自动旋转
     AppData.sensorManager.registerListener(this, AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
   }
@@ -142,7 +127,11 @@ public class FullActivity extends Activity implements SensorEventListener {
     if (device == null || clientController == null) return;
     try {
       isClose = true;
-      if (perfTextView != null) clientController.unregisterPerfTextView(perfTextView);
+      if (perfHud != null) {
+        clientController.unregisterPerfHud(perfHud);
+        perfHud.detach();
+        perfHud = null;
+      }
       activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
       finish();
     } catch (Exception ignored) {
@@ -231,6 +220,7 @@ public class FullActivity extends Activity implements SensorEventListener {
   // 导航栏隐藏
   private void setNavBarHide(boolean isShow) {
     navBarShown = isShow;
+    clientController.setNavBarShown(isShow);
     activityFullBinding.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
     activityFullBinding.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
@@ -243,13 +233,6 @@ public class FullActivity extends Activity implements SensorEventListener {
         tips.edit().putBoolean("more_longpress", true).apply();
       }
     }
-  }
-
-  @Override
-  protected void onSaveInstanceState(Bundle outState) {
-    super.onSaveInstanceState(outState);
-    // 保存运行时导航条状态，旋转重建后恢复（用户手动隐藏的不应被持久配置重置）
-    outState.putBoolean(KEY_NAV_BAR_SHOWN, navBarShown);
   }
 
   private void changeBarView() {

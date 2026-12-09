@@ -36,7 +36,7 @@ public class SmallView extends ViewOutlineProvider {
   private ClientController clientController;
   private boolean isShow = false;
   private boolean light = true;
-  private android.widget.TextView perfTextView;
+  private PerfHud perfHud;
   // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
   // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
   private volatile boolean isResizing = false;
@@ -60,8 +60,8 @@ public class SmallView extends ViewOutlineProvider {
     clientController = Client.getClientController(uuid);
     if (device == null || clientController == null) return;
     smallViewParams.gravity = Gravity.START | Gravity.TOP;
-    // 设置默认导航栏状态
-    setNavBarHide(device.showNavBarOnConnect);
+    // 导航条状态由 ClientController 统一持有，继承当前运行时状态而非连接配置
+    setNavBarHide(clientController.isNavBarShown());
     // 设置监听控制
     setFloatVideoListener();
     setReSizeListener();
@@ -75,6 +75,7 @@ public class SmallView extends ViewOutlineProvider {
 
   public void show() {
     if (device == null || clientController == null) return;
+    setNavBarHide(clientController.isNavBarShown());
     // 初始化
     smallView.barView.setVisibility(View.GONE);
     smallViewParams.x = device.smallX;
@@ -91,22 +92,10 @@ public class SmallView extends ViewOutlineProvider {
     // 显示
     AppData.windowManager.addView(smallView.getRoot(), smallViewParams);
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
-    // 在按钮弹框里显示 FPS/分辨率。
-    // SmallView 对象复用，barView 是同一个；若每次 show 都 new TextView 并 addView，
-    // "全屏→还原小窗"反复切换会不断叠加 TextView，表现为菜单里 FPS 行变成多行重复。
-    // 因此只创建一次并复用，后续 show 仅重新注册。
-    if (perfTextView == null) {
-      perfTextView = new android.widget.TextView(AppData.applicationContext);
-      perfTextView.setTextColor(AppData.applicationContext.getResources().getColor(top.saymzx.easycontrol.app.R.color.onBackground));
-      perfTextView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
-      perfTextView.setGravity(android.view.Gravity.CENTER);
-      int pad = PublicTools.dp2px(4f);
-      perfTextView.setPadding(pad, pad, pad, pad);
-      smallView.barView.addView(perfTextView, 0, new android.widget.LinearLayout.LayoutParams(
-        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
-    }
-    clientController.registerPerfTextView(perfTextView);
+    // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
+    if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
+    perfHud.attach(smallView.getRoot(), true, smallView.body);
+    clientController.registerPerfHud(perfHud);
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
     isShow = true;
   }
@@ -114,7 +103,10 @@ public class SmallView extends ViewOutlineProvider {
   public void hide() {
     if (device == null || clientController == null) return;
     try {
-      if (perfTextView != null) clientController.unregisterPerfTextView(perfTextView);
+      if (perfHud != null) {
+        clientController.unregisterPerfHud(perfHud);
+        perfHud.detach();
+      }
     } catch (Exception ignored) {
     }
     try {
@@ -223,6 +215,7 @@ public class SmallView extends ViewOutlineProvider {
 
   // 导航栏隐藏
   private void setNavBarHide(boolean isShow) {
+    clientController.setNavBarShown(isShow);
     smallView.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
     smallView.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
   }

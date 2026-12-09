@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
+import android.widget.ArrayAdapter;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.helper.PerfHudItems;
 
 public class SetActivity extends Activity {
   private static final int REQUEST_IMPORT_FILE = 1;
@@ -44,20 +46,36 @@ public class SetActivity extends Activity {
     activitySetBinding.setBackup.addView(ViewTools.createTextCard(this, getString(R.string.set_backup_title), () -> showBackupMenu()).getRoot());
     // 其他
     activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_ip), () -> startActivity(new Intent(this, IpActivity.class))).getRoot());
-    activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_custom_key), () -> startActivity(new Intent(this, AdbKeyActivity.class))).getRoot());
-    activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_reset_key), () -> {
-      AppData.keyPair = PublicTools.reGenerateAdbKeyPair();
-      Toast.makeText(this, getString(R.string.toast_success), Toast.LENGTH_SHORT).show();
-    }).getRoot());
     activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_locale), () -> {
       AppData.setting.setLocale(AppData.setting.getLocale().equals("en") ? "zh" : "en");
       Toast.makeText(this, getString(R.string.toast_change_locale), Toast.LENGTH_SHORT).show();
     }).getRoot());
+    // 性能信息 HUD（单独成块）：开关 + 横竖样式 + 选择显示的信息
+    activitySetBinding.setHud.addView(ViewTools.createSwitchCard(this, getString(R.string.set_perf_hud), getString(R.string.set_perf_hud_detail), AppData.setting.getPerfHudEnabled(), isChecked -> AppData.setting.setPerfHudEnabled(isChecked)).getRoot());
+    activitySetBinding.setHud.addView(ViewTools.createSwitchCard(this, getString(R.string.set_perf_hud_show_title), getString(R.string.set_perf_hud_show_title_detail), AppData.setting.getPerfHudShowTitle(), isChecked -> AppData.setting.setPerfHudShowTitle(isChecked)).getRoot());
+    String[] hudStyles = {getString(R.string.set_perf_hud_vertical), getString(R.string.set_perf_hud_horizontal)};
+    ArrayAdapter<String> hudStyleAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, hudStyles);
+    String hudStyleNow = AppData.setting.getPerfHudVertical() ? hudStyles[0] : hudStyles[1];
+    activitySetBinding.setHud.addView(ViewTools.createSpinnerCard(this, getString(R.string.set_perf_hud_style), getString(R.string.set_perf_hud_style_detail), hudStyleNow, hudStyleAdapter, str -> AppData.setting.setPerfHudVertical(hudStyles[0].equals(str))).getRoot());
+    // HUD 显示内容：多选弹窗
+    activitySetBinding.setHud.addView(ViewTools.createTextCard(this, getString(R.string.set_perf_hud_items), () -> showHudItemsDialog()).getRoot());
     // 关于
-    activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_active), () -> startActivity(new Intent(this, ActiveActivity.class))).getRoot());
     activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_website), () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol")).getRoot());
     activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_privacy), () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/blob/master/PRIVACY.md")).getRoot());
     activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/releases/latest")).getRoot());
+  }
+
+  // HUD 显示信息项多选弹窗
+  private void showHudItemsDialog() {
+    boolean[] checked = PerfHudItems.checked(AppData.setting.getPerfHudItems());
+    CharSequence[] labels = new CharSequence[PerfHudItems.LABELS.length];
+    for (int i = 0; i < labels.length; i++) labels[i] = getString(PerfHudItems.LABELS[i]);
+    new AlertDialog.Builder(this)
+      .setTitle(R.string.set_perf_hud_items)
+      .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+      .setPositiveButton(android.R.string.ok, (dialog, which) -> AppData.setting.setPerfHudItems(PerfHudItems.toCsv(checked)))
+      .setNegativeButton(android.R.string.cancel, null)
+      .show();
   }
 
   // 设置按钮监听

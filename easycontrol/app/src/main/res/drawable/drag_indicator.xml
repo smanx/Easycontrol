@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="200dp"
+  android:height="200dp"
+  android:viewportWidth="1024"
+  android:viewportHeight="1024">
+  <!-- 拖动排序把手：两列各三点，区别于菜单的三横线 -->
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M432,224m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M432,512m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M432,800m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M592,224m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M592,512m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+  <path
+    android:fillColor="#FF000000"
+    android:pathData="M592,800m-80,0a80,80 0,1 0,160 0a80,80 0,1 0,-160 0Z" />
+</vector>

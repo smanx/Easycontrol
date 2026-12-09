@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">易控•远程控制</string>
+  <string name="app_name">易控</string>
   <string name="app_name_simple">易控</string>
   <string name="app_name_dev">易控•远程控制Beta</string>
 
@@ -30,11 +30,33 @@
   <string name="backup_clipboard_empty">剪贴板为空</string>
 
   <!-- 设置页面 -->
-  <string name="set_other_custom_key">自定义密钥</string>
-  <string name="set_other_reset_key">重置密钥</string>
   <string name="set_other_ip">查看本机IP</string>
   <string name="set_other_locale">语言切换(中文/English)</string>
-  <string name="set_about_active">取消激活</string>
+  <string name="set_perf_hud">性能信息悬浮窗(HUD)</string>
+  <string name="set_perf_hud_detail">在投屏画面上显示帧率、码率、分辨率、解码等信息，可拖动</string>
+  <string name="set_perf_hud_style">HUD 样式</string>
+  <string name="set_perf_hud_style_detail">竖列：左上角多行显示；横条：顶部中间单行显示</string>
+  <string name="set_perf_hud_show_title">显示标题</string>
+  <string name="set_perf_hud_show_title_detail">显示“FPS:”“解码”等标题；关闭后只显示数值</string>
+  <string name="set_perf_hud_vertical">竖列</string>
+  <string name="set_perf_hud_horizontal">横条</string>
+  <string name="set_perf_hud_items">选择显示的信息</string>
+  <string name="hud_item_fps">帧率 (FPS)</string>
+  <string name="hud_item_bitrate">码率 (Mbps)</string>
+  <string name="hud_item_resolution">分辨率</string>
+  <string name="hud_item_codec">视频格式 (H264/H265)</string>
+  <string name="hud_item_hwdec">解码方式 (硬解/软解)</string>
+  <string name="hud_item_decode">解码耗时</string>
+  <string name="hud_item_dropped">丢帧数</string>
+  <string name="hud_item_errors">解码错误数</string>
+  <string name="hud_item_name">解码器名称</string>
+  <string name="hud_item_cpu">CPU负载(远端)</string>
+  <string name="hud_item_mem">内存(远端)</string>
+  <string name="hud_item_battery">电量(远端)</string>
+  <string name="hud_item_temp">温度(远端)</string>
+  <string name="hud_item_charging">充电状态(远端)</string>
+  <string name="hud_item_wifi">WiFi信号(远端)</string>
+  <string name="hud_item_ping">网络延迟(需HUD开启)</string>
   <string name="set_about_website">项目主页</string>
   <string name="set_about_privacy">隐私政策</string>
   <string name="set_about_version">版本: </string>
@@ -44,22 +66,8 @@
   <string name="ip_ipv6">IPv6(点击复制)</string>
 
   <!-- 查看密钥页面 -->
-  <string name="adb_key_pub">公钥(Base64编码)</string>
-  <string name="adb_key_pri">私钥(Base64编码)</string>
-  <string name="adb_key_button">保存</string>
 
   <!-- 激活页面 -->
-  <string name="active_url">前往捐赠地址</string>
-  <string name="active_key">捐赠订单号: 35元及以上</string>
-  <string name="active_button">激活</string>
-  <string name="active_hint">
-    * 捐赠后将于24小时内录入系统，请耐心等待 \n
-    * 易控是买断制，不限制使用数量，但为了防止盗刷，单账号默认限制5台设备 \n
-    * 为了保护您的隐私，易控使用了随机数标识一台设备，这意味着重装软件也会被视为新设备 \n
-    * 如果您无法激活，请联系我 \n
-    * 邮箱：mingzhixian@outlook.com \n
-    * QQ：1963402801
-  </string>
 
   <!-- 设备添加页面 -->
   <string name="device_uuid">点击复制设备ID</string>

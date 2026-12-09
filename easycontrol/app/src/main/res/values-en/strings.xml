@@ -30,11 +30,33 @@
   <string name="backup_clipboard_empty">Clipboard is empty</string>
 
   <!-- 设置页面 -->
-  <string name="set_other_custom_key">Custom ADB key</string>
-  <string name="set_other_reset_key">Reset ADB key</string>
   <string name="set_other_ip">IP addresses</string>
   <string name="set_other_locale">Change language(中文/English)</string>
-  <string name="set_about_active">Deactivate</string>
+  <string name="set_perf_hud">Performance HUD</string>
+  <string name="set_perf_hud_detail">Show FPS, bitrate, resolution and decode info on the screen, draggable</string>
+  <string name="set_perf_hud_style">HUD Style</string>
+  <string name="set_perf_hud_style_detail">Vertical: multi-line at top-left; Horizontal: single line at top-center</string>
+  <string name="set_perf_hud_show_title">Show titles</string>
+  <string name="set_perf_hud_show_title_detail">Show labels like "FPS:"; off shows values only</string>
+  <string name="set_perf_hud_vertical">Vertical</string>
+  <string name="set_perf_hud_horizontal">Horizontal</string>
+  <string name="set_perf_hud_items">Select info to show</string>
+  <string name="hud_item_fps">Frame rate (FPS)</string>
+  <string name="hud_item_bitrate">Bitrate (Mbps)</string>
+  <string name="hud_item_resolution">Resolution</string>
+  <string name="hud_item_codec">Video codec (H264/H265)</string>
+  <string name="hud_item_hwdec">Decode type (HW/SW)</string>
+  <string name="hud_item_decode">Decode latency</string>
+  <string name="hud_item_dropped">Dropped frames</string>
+  <string name="hud_item_errors">Decode errors</string>
+  <string name="hud_item_name">Decoder name</string>
+  <string name="hud_item_cpu">CPU load (remote)</string>
+  <string name="hud_item_mem">Memory (remote)</string>
+  <string name="hud_item_battery">Battery (remote)</string>
+  <string name="hud_item_temp">Temperature (remote)</string>
+  <string name="hud_item_charging">Charging (remote)</string>
+  <string name="hud_item_wifi">WiFi signal (remote)</string>
+  <string name="hud_item_ping">Network latency (HUD on only)</string>
   <string name="set_about_website">Homepage</string>
   <string name="set_about_privacy">Privacy Policy</string>
   <string name="set_about_version">Version: </string>
@@ -44,21 +66,8 @@
   <string name="ip_ipv6">IPv6(Touch to copy)</string>
 
   <!-- 查看密钥页面 -->
-  <string name="adb_key_pub">Public key (Base64)</string>
-  <string name="adb_key_pri">Private key (Base64)</string>
-  <string name="adb_key_button">Save</string>
 
   <!-- 激活页面 -->
-  <string name="active_url">Donation Link</string>
-  <string name="active_key">Donation Order number: $5 and up</string>
-  <string name="active_button">Activate</string>
-  <string name="active_hint">
-    * Your donation will be updated into our server within 24 hours. \n
-    * One account can activate EasyControl on 5 different devices, no extra payments. \n
-    * EasyControl use random generated sequences as device identifier, reinstalling app will require activation.\n
-    * If you encountered devices quota limit or other problems, please contact us \n
-    * E-mail: mingzhixian@outlook.com
-  </string>
 
   <!-- 设备添加页面 -->
   <string name="device_uuid">Touch to copy ID</string>
