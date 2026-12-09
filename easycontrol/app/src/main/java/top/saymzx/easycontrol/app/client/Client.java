@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Objects;
 
+import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.client.tools.ClientController;
 import top.saymzx.easycontrol.app.client.tools.ClientPlayer;
@@ -15,6 +16,7 @@ import top.saymzx.easycontrol.app.client.tools.ControlPacket;
 import top.saymzx.easycontrol.app.databinding.ItemLoadingBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
@@ -30,20 +32,41 @@ public class Client {
   private ClientController clientController = null;
   private ClientPlayer clientPlayer = null;
   private Device device;
+  // 连接结果回调（成功 true / 失败 false），供投屏方式选择界面决定何时关闭
+  private MyInterface.MyFunctionBoolean connectCallback = null;
 
   public Client(Device device) {
     this(device, null);
   }
 
+  // 带连接结果回调：连接成功/失败时通知调用方
+  public Client(Device device, Integer maxSizeOverride, MyInterface.MyFunctionBoolean callback) {
+    this(device, maxSizeOverride, callback, null);
+  }
+
+  // loadingHost：loading 依附的 Activity（从投屏选择界面发起时传该界面，避免 loading 被盖住）
+  public Client(Device device, Integer maxSizeOverride, MyInterface.MyFunctionBoolean callback, android.app.Activity loadingHost) {
+    this.connectCallback = callback;
+    doConnect(device, maxSizeOverride, loadingHost);
+  }
+
   // maxSizeOverride：连接前预检+用户弹框决定后的有效 max_size（null=按 device 原配置）
   public Client(Device device, Integer maxSizeOverride) {
+    doConnect(device, maxSizeOverride, null);
+  }
+
+  private void doConnect(Device device, Integer maxSizeOverride, android.app.Activity loadingHost) {
     if (allClient.containsKey(device.uuid)) return;
     this.device = device;
-    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(AppData.mainActivity);
+    // loading 依附发起投屏的界面，确保可见；未指定时用 mainActivity（自启动等入口）
+    android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
+    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(host);
     loading.second.show();
     // 连接
     clientStream = new ClientStream(device, bool -> {
       if (bool) {
+        // 通知调用方连接成功
+        if (connectCallback != null) connectCallback.run(true);
         // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
         KeepAliveService.acquire(AppData.applicationContext);
         allClient.put(device.uuid, this);
@@ -62,11 +85,29 @@ public class Client {
         // 避免“先亮屏再黑屏”。
         if (!isTempDevice && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
       }
+      if (!bool) {
+        // 虚拟屏模式失败多为被控端 Android 15 的 ADD_TRUSTED_DISPLAY 权限限制
+        if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+          AppData.uiHandler.post(() -> android.widget.Toast.makeText(
+            AppData.applicationContext, R.string.toast_virtual_display_fail, android.widget.Toast.LENGTH_LONG).show());
+        }
+        if (connectCallback != null) connectCallback.run(false);
+      }
       if (loading.second.isShowing()) loading.second.cancel();
     }, maxSizeOverride);
   }
 
   public static void startDevice(Device device) {
+    startDevice(device, null);
+  }
+
+  // 带连接结果回调的启动入口
+  public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback) {
+    startDevice(device, callback, null);
+  }
+
+  // 带 loading 宿主的启动入口：host 为发起投屏的 Activity，保证 loading 可见
+  public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host) {
     if (device == null) return;
     Client client = allClient.get(device.uuid);
     if (client != null) {
@@ -75,12 +116,13 @@ public class Client {
       if (client.clientController != null && !client.isClosed) {
         // 按设备原有的“连接时进入的界面”设置重新唤出画面
         client.clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
-      }
+        if (callback != null) callback.run(true); // 已在投屏，视为成功
+      } else if (callback != null) callback.run(false);
       return;
     }
     // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
     // 只在镜像投屏（startApp 为空）判断；单应用投屏尺寸由自定义分辨率控制，不参与。
-    preCheckQuality(device);
+    preCheckQuality(device, callback, host);
   }
 
   // 连接被系统切断后自动重连（带冷却），不弹误导的"连接断开"错误。
@@ -101,10 +143,10 @@ public class Client {
   }
 
   // 预检分辨率是否需要降低，需要则在 UI 线程弹框，用户选择后再真正连接。
-  private static void preCheckQuality(Device device) {
-    boolean isMirror = device.startApp == null || device.startApp.isEmpty();
+  private static void preCheckQuality(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host) {
+    boolean isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     if (!isMirror) {
-      new Client(device);
+      new Client(device, null, callback, host);
       return;
     }
     new Thread(() -> {
@@ -157,7 +199,7 @@ public class Client {
         // 预检失败：不干预，按原配置连接
       }
       final Integer finalMax = effectiveMaxSize;
-      AppData.uiHandler.post(() -> new Client(device, finalMax));
+      AppData.uiHandler.post(() -> new Client(device, finalMax, callback, host));
     }, "easycontrol-precheck").start();
   }
 
@@ -210,8 +252,8 @@ public class Client {
     KeepAliveService.release(AppData.applicationContext);
     // 临时设备
     boolean isTempDevice = device.isTempDevice();
-    // 更新数据库
-    if (!isTempDevice) AppData.dbHelper.update(device);
+    // 更新数据库：ephemeral 是投屏方式选择临时 clone 的配置，不写回设备默认配置
+    if (!isTempDevice && !device.ephemeral) AppData.dbHelper.update(device);
     allClient.remove(device.uuid);
     // 运行断开时操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
     // 之前通过 handleAction 异步 post 到 handler，紧接着就关闭了组件，消息来不及发出去导致失效。

@@ -73,7 +73,10 @@ public class ClientStream {
         scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride);
         handle.run(true);
       } catch (Exception e) {
-        PublicTools.logToast("stream", e.toString(), true);
+        // 虚拟屏模式失败时只弹友好提示（由 Client 回调），不叠加原始异常
+        if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR)
+          PublicTools.logToast("stream", e.toString(), true);
+        else android.util.Log.e("Easycontrol_stream", e.toString());
         handle.run(false);
       } finally {
         timeOutThread.interrupt();

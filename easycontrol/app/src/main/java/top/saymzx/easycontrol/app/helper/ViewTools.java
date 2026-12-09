@@ -88,7 +88,12 @@ public class ViewTools {
   // 创建Client加载框
   public static Pair<ItemLoadingBinding, Dialog> createLoading(Context context) {
     ItemLoadingBinding loadingView = ItemLoadingBinding.inflate(LayoutInflater.from(context));
-    return new Pair<>(loadingView, createDialog(context, false, loadingView.getRoot()));
+    // 用自定义主题去掉系统 Dialog 的最小宽度限制，loading 只包内容宽度并居中
+    Dialog dialog = new Dialog(context, R.style.LoadingDialog);
+    dialog.setContentView(loadingView.getRoot());
+    dialog.setCancelable(false);
+    dialog.setCanceledOnTouchOutside(false);
+    return new Pair<>(loadingView, dialog);
   }
 
   // 创建纯文本卡片

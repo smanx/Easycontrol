@@ -355,7 +355,7 @@ public class DbHelper extends SQLiteOpenHelper {
   private static final int EXPORT_VERSION = 1;
 
   // 把单个设备显式序列化为 JSONObject（不用反射，避免 R8 混淆字段名）
-  private static org.json.JSONObject deviceToJson(Device d) throws org.json.JSONException {
+  public static org.json.JSONObject deviceToJson(Device d) throws org.json.JSONException {
     org.json.JSONObject o = new org.json.JSONObject();
     o.put("uuid", d.uuid);
     o.put("type", d.type);
@@ -400,7 +400,7 @@ public class DbHelper extends SQLiteOpenHelper {
   }
 
   // 从 JSONObject 反序列化设备；字段缺失时用默认值，容错
-  private static Device jsonToDevice(org.json.JSONObject o) throws org.json.JSONException {
+  public static Device jsonToDevice(org.json.JSONObject o) throws org.json.JSONException {
     String uuid = o.getString("uuid");
     int type = o.getInt("type");
     Device d = new Device(uuid, type);

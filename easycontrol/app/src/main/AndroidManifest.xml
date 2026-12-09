@@ -47,6 +47,9 @@
       android:name=".DeviceDetailActivity"
       android:exported="false" />
     <activity
+      android:name=".client.view.CastActivity"
+      android:exported="false" />
+    <activity
       android:name=".SetActivity"
       android:exported="false" />
     <activity

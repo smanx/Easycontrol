@@ -2,6 +2,19 @@
 <resources>
   <string name="app_name">易控</string>
   <string name="app_name_simple">易控</string>
+  <string name="cast_mirror">镜像投屏</string>
+  <string name="cast_extend">空扩展屏</string>
+  <string name="cast_app">单应用</string>
+  <string name="cast_favorites">收藏</string>
+  <string name="cast_recent">最近运行</string>
+  <string name="cast_all_apps">所有应用</string>
+  <string name="cast_favorite">收藏</string>
+  <string name="cast_unfavorite">取消收藏</string>
+  <string name="cast_config">配置</string>
+  <string name="cast_reset_config">恢复默认配置</string>
+  <string name="cast_save_config">保存</string>
+  <string name="cast_cfg_mark">独立配置</string>
+  <string name="cast_dev_cfg_mark">设备配置</string>
   <string name="app_name_dev">易控•远程控制Beta</string>
 
   <!-- 主页 -->
@@ -140,7 +153,7 @@
   <string name="device_connect_on_start">软件启动时打开</string>
   <string name="device_connect_on_start_detail">软件启动时自动连接该设备，可以设置多个设备自启动</string>
 
-  <string name="device_button">确认</string>
+  <string name="device_button">保存</string>
 
   <!-- 设备设置模块 -->
   <string name="set_device_title">干什么◔ ‸◔?</string>
@@ -158,7 +171,7 @@
   <string name="keepalive_notification_text">点击返回易控</string>
 
   <!-- 加载中模块 -->
-  <string name="loading_text">加加加加载中</string>
+  <string name="loading_text">加载中…</string>
 
   <!-- 提示文本 -->
   <string name="toast_change_locale">Ok, you may need to restart the APP</string>
@@ -175,6 +188,7 @@
   <string name="reduce_yes">降低画质</string>
   <string name="reduce_no">不降低，继续</string>
   <string name="toast_connect_server">连接被控端失败</string>
+  <string name="toast_virtual_display_fail">安卓15后期版本不支持虚拟屏，可试adb root</string>
   <string name="toast_stream_closed">连接断开</string>
   <string name="toast_float_per">需要悬浮窗权限</string>
   <string name="drag_sort">拖动排序</string>

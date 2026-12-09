@@ -99,8 +99,12 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       }
       return false;
     });
-    // 单击事件
-    root.setOnClickListener(v -> Client.startDevice(device));
+    // 单击事件：弹出投屏方式选择界面（镜像/空扩展屏/单应用）
+    root.setOnClickListener(v -> {
+      android.content.Intent intent = new android.content.Intent(context, top.saymzx.easycontrol.app.client.view.CastActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      context.startActivity(intent);
+    });
     // 长按事件：触发瞬间来一次压缩回弹脉冲，明确告知用户已响应
     root.setOnLongClickListener(v -> {
       longPressTriggered[0] = true;

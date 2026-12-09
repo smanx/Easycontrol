@@ -7,13 +7,34 @@
   android:orientation="vertical"
   tools:context=".DeviceDetailActivity">
 
-  <ImageView
-    android:id="@+id/back_button"
-    android:layout_width="54dp"
-    android:layout_height="54dp"
-    android:padding="15dp"
-    android:src="@drawable/chevron_left"
-    android:tint="@color/onBackground" />
+  <FrameLayout
+    android:layout_width="match_parent"
+    android:layout_height="56dp">
+
+    <ImageView
+      android:id="@+id/back_button"
+      android:layout_width="54dp"
+      android:layout_height="54dp"
+      android:layout_gravity="start|center_vertical"
+      android:padding="15dp"
+      android:src="@drawable/chevron_left"
+      android:tint="@color/onBackground" />
+
+    <TextView
+      android:id="@+id/ok"
+      android:layout_width="wrap_content"
+      android:layout_height="36dp"
+      android:layout_gravity="end|center_vertical"
+      android:layout_marginEnd="15dp"
+      android:background="@drawable/background_cron"
+      android:backgroundTint="@color/button"
+      android:gravity="center"
+      android:paddingStart="18dp"
+      android:paddingEnd="18dp"
+      android:text="@string/device_button"
+      android:textColor="@color/onButton"
+      android:textSize="@dimen/smallFont" />
+  </FrameLayout>
 
   <ScrollView
     android:layout_width="match_parent"
@@ -41,6 +62,7 @@
         android:textSize="@dimen/middleFont" />
 
       <LinearLayout
+        android:id="@+id/device_identity"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="15dp"
@@ -112,59 +134,6 @@
           android:layout_height="wrap_content"
           android:digits="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ[]-.:*"
           android:hint="@string/device_address_hint"
-          android:textColor="@color/onCardBackground"
-          android:textColorHint="@color/onCardBackgroundSecond"
-          android:textSize="@dimen/smallFont" />
-
-        <TextView
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:text="@string/device_start_app"
-          android:textColor="@color/onCardBackground"
-          android:textSize="@dimen/middleFont" />
-
-        <LinearLayout
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:gravity="center_vertical"
-          android:orientation="horizontal">
-
-          <EditText
-            android:id="@+id/start_app"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="@string/device_start_app_hint"
-            android:textColor="@color/onCardBackground"
-            android:textColorHint="@color/onCardBackgroundSecond"
-            android:textSize="@dimen/smallFont" />
-
-          <ImageView
-            android:id="@+id/button_get_apps"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="6dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/device_get_apps"
-            android:src="@drawable/scansion"
-            android:tint="@color/onCardBackground" />
-        </LinearLayout>
-
-        <TextView
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:layout_marginTop="6dp"
-          android:text="@string/device_ppi"
-          android:textColor="@color/onCardBackground"
-          android:textSize="@dimen/middleFont" />
-
-        <EditText
-          android:id="@+id/ppi"
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:digits="0123456789"
-          android:hint="@string/device_ppi_hint"
-          android:inputType="number"
           android:textColor="@color/onCardBackground"
           android:textColorHint="@color/onCardBackgroundSecond"
           android:textSize="@dimen/smallFont" />
@@ -315,6 +284,36 @@
               android:textColor="@color/onCardBackground"
               android:textSize="@dimen/smallFont" />
           </LinearLayout>
+
+          <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:text="@string/device_ppi"
+              android:textColor="@color/onCardBackground"
+              android:textSize="@dimen/smallFont" />
+
+            <EditText
+              android:id="@+id/ppi"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="10dp"
+              android:digits="0123456789"
+              android:hint="@string/device_ppi_hint"
+              android:inputType="number"
+              android:textColor="@color/onCardBackground"
+              android:textColorHint="@color/onCardBackgroundSecond"
+              android:textSize="@dimen/smallFont" />
+          </LinearLayout>
         </LinearLayout>
       </LinearLayout>
 
@@ -452,20 +451,6 @@
           android:orientation="vertical"
           android:visibility="gone" />
       </LinearLayout>
-
-      <Button
-        android:id="@+id/ok"
-        android:layout_width="200dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="30dp"
-        android:layout_marginBottom="60dp"
-        android:background="@drawable/background_cron"
-        android:backgroundTint="@color/button"
-        android:gravity="center"
-        android:text="@string/device_button"
-        android:textColor="@color/onButton"
-        android:textSize="@dimen/smallFont" />
 
     </LinearLayout>
   </ScrollView>

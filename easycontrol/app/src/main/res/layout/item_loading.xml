@@ -1,20 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-  android:layout_width="match_parent"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="wrap_content"
   android:layout_height="wrap_content"
   android:background="@drawable/background_cron"
-  android:paddingTop="15dp"
-  android:paddingBottom="15dp">
+  android:gravity="center"
+  android:orientation="vertical"
+  android:minWidth="180dp"
+  android:paddingStart="24dp"
+  android:paddingTop="20dp"
+  android:paddingEnd="24dp"
+  android:paddingBottom="20dp">
+
+  <ProgressBar
+    android:layout_width="38dp"
+    android:layout_height="38dp"
+    android:indeterminate="true" />
 
   <TextView
     android:id="@+id/text"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_gravity="center"
+    android:layout_marginTop="10dp"
     android:gravity="center"
     android:text="@string/loading_text"
     android:textColor="@color/onCardBackground"
-    android:textSize="@dimen/middleFont"
-    android:textStyle="bold" />
+    android:textSize="@dimen/smallFont" />
 
-</FrameLayout>
+</LinearLayout>

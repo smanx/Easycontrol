@@ -49,6 +49,12 @@ public class Device {
   // 设备列表排序序号（拖动排序后持久化）
   public int sortOrder = 0;
 
+  // ===== 投屏方式选择（运行时字段，不写数据库）=====
+  // 镜像 / 空扩展屏(虚拟屏无应用) / 单应用(虚拟屏+指定应用)
+  public int castMode = CastMode.MIRROR;
+  // 临时投屏配置：由投屏方式选择临时 clone 出来，close 时不写回设备默认配置
+  public boolean ephemeral = false;
+
   public Device(String uuid, int type) {
     this.uuid = uuid;
     this.type = type;
@@ -107,6 +113,8 @@ public class Device {
     newDevice.smallLengthLan = smallLengthLan;
     newDevice.miniY = miniY;
     newDevice.sortOrder = sortOrder;
+    newDevice.castMode = castMode;
+    newDevice.ephemeral = ephemeral;
     return newDevice;
   }
 }

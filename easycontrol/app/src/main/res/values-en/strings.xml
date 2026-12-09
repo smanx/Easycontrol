@@ -2,6 +2,19 @@
 <resources>
   <string name="app_name">EasyControl</string>
   <string name="app_name_simple">EasyControl</string>
+  <string name="cast_mirror">Mirror screen</string>
+  <string name="cast_extend">Empty extended display</string>
+  <string name="cast_app">Single app</string>
+  <string name="cast_favorites">Favorites</string>
+  <string name="cast_recent">Recently used</string>
+  <string name="cast_all_apps">All apps</string>
+  <string name="cast_favorite">Add to favorites</string>
+  <string name="cast_unfavorite">Remove favorite</string>
+  <string name="cast_config">Configure</string>
+  <string name="cast_reset_config">Reset to default</string>
+  <string name="cast_save_config">Save</string>
+  <string name="cast_cfg_mark">App config</string>
+  <string name="cast_dev_cfg_mark">Device config</string>
   <string name="app_name_dev">EasyControlBeta</string>
 
   <!-- 主页 -->
@@ -140,7 +153,7 @@
   <string name="device_connect_on_start">Connect on start</string>
   <string name="device_connect_on_start_detail">Auto connect when the software starts, and multiple devices can be set.</string>
 
-  <string name="device_button">Ok</string>
+  <string name="device_button">Save</string>
 
   <!-- 设备设置模块 -->
   <string name="set_device_title">Details</string>
@@ -175,6 +188,7 @@
   <string name="reduce_yes">Reduce quality</string>
   <string name="reduce_no">Keep and continue</string>
   <string name="toast_connect_server">Failed to connect</string>
+  <string name="toast_virtual_display_fail">Late Android 15 builds do not support virtual display; try adb root</string>
   <string name="toast_stream_closed">Disconnected</string>
   <string name="toast_float_per">Need floating window permission</string>
 

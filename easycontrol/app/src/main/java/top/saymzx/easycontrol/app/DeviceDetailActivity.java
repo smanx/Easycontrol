@@ -32,6 +32,7 @@ import top.saymzx.easycontrol.app.databinding.ItemTextBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
+import top.saymzx.easycontrol.app.helper.AppStore;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
@@ -39,6 +40,9 @@ public class DeviceDetailActivity extends Activity {
   private ActivityDeviceDetailBinding activityDeviceDetailBinding;
   private boolean isNew;
   private Device device;
+  // APP 独立配置模式：非空表示为该包名的 APP 配置（复用本界面，保存写 AppStore）
+  private String configPkg = null;
+  private String configName = null;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +56,14 @@ public class DeviceDetailActivity extends Activity {
     isNew = uuid == null;
     if (isNew) device = new Device(UUID.randomUUID().toString(), Device.TYPE_NETWORK);
     else device = AppData.dbHelper.getByUUID(uuid);
+    configPkg = getIntent().getStringExtra("configPkg");
+    configName = getIntent().getStringExtra("configName");
+    if (configPkg != null && !configPkg.isEmpty() && device != null) {
+      // APP 配置：有独立配置则覆盖字段，没有则用设备默认配置
+      Device cfg = AppStore.getConfig(device.uuid, configPkg);
+      if (cfg != null) applyConfig(device, cfg);
+      device.startApp = configPkg;
+    }
     // 绘制UI
     drawUI();
     // 设置监听
@@ -63,6 +75,12 @@ public class DeviceDetailActivity extends Activity {
   private static final String[] maxVideoBitList = new String[]{"50", "40", "30", "24", "20", "16", "12", "8", "6", "4", "2", "1"};
 
   private void drawUI() {
+    if (configPkg != null) {
+      // APP 配置模式：隐藏设备身份区，只保留折叠配置区
+      activityDeviceDetailBinding.deviceIdentity.setVisibility(android.view.View.GONE);
+      activityDeviceDetailBinding.uuid.setVisibility(android.view.View.GONE);
+      activityDeviceDetailBinding.ok.setText(R.string.cast_save_config);
+    }
     // UUID
     activityDeviceDetailBinding.uuid.setOnClickListener(v -> {
       AppData.clipBoard.setPrimaryClip(ClipData.newPlainText(ClipDescription.MIMETYPE_TEXT_PLAIN, device.uuid));
@@ -71,7 +89,6 @@ public class DeviceDetailActivity extends Activity {
     // 预填写参数
     activityDeviceDetailBinding.name.setText(device.name);
     activityDeviceDetailBinding.address.setText(device.address);
-    activityDeviceDetailBinding.startApp.setText(device.startApp);
     activityDeviceDetailBinding.ppi.setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
     activityDeviceDetailBinding.serverPort.setText(String.valueOf(device.serverPort));
@@ -141,40 +158,61 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.layoutOptionSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_connect_on_start), getString(R.string.device_connect_on_start_detail), device.connectOnStart, isChecked -> device.connectOnStart = isChecked).getRoot());
   }
 
+  // 把 APP 独立配置的字段覆盖到设备对象
+  private static void applyConfig(Device d, Device cfg) {
+    d.maxFps = cfg.maxFps; d.maxVideoBit = cfg.maxVideoBit; d.maxSize = cfg.maxSize;
+    d.useH265 = cfg.useH265; d.ppi = cfg.ppi;
+    d.customResolutionOnConnect = cfg.customResolutionOnConnect;
+    d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;
+    d.isAudio = cfg.isAudio; d.listenClip = cfg.listenClip;
+    d.wakeOnConnect = cfg.wakeOnConnect; d.lightOffOnConnect = cfg.lightOffOnConnect;
+    d.showNavBarOnConnect = cfg.showNavBarOnConnect; d.changeToFullOnConnect = cfg.changeToFullOnConnect;
+    d.keepWakeOnRunning = cfg.keepWakeOnRunning; d.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
+    d.smallToMiniOnRunning = cfg.smallToMiniOnRunning; d.fullToMiniOnRunning = cfg.fullToMiniOnRunning;
+    d.miniTimeoutOnRunning = cfg.miniTimeoutOnRunning;
+    d.lockOnClose = cfg.lockOnClose; d.screenOffOnClose = cfg.screenOffOnClose; d.lightOnClose = cfg.lightOnClose;
+    d.reconnectOnClose = cfg.reconnectOnClose;
+  }
+
   // 设置监听
   private void setListener() {
     activityDeviceDetailBinding.backButton.setOnClickListener(v -> finish());
     activityDeviceDetailBinding.buttonScan.setOnClickListener(v -> scanAddress());
-    activityDeviceDetailBinding.buttonGetApps.setOnClickListener(v -> showAppPicker());
     // 设置确认按钮监听
     activityDeviceDetailBinding.ok.setOnClickListener(v -> {
-      String name = String.valueOf(activityDeviceDetailBinding.name.getText());
-      String address = String.valueOf(activityDeviceDetailBinding.address.getText());
-      if (name.equals("----") || name.equals("") || address.equals("")) {
-        Toast.makeText(this, getString(R.string.toast_config), Toast.LENGTH_SHORT).show();
-        return;
+      if (configPkg == null) {
+        // 普通设备配置：身份字段需校验
+        String name = String.valueOf(activityDeviceDetailBinding.name.getText());
+        String address = String.valueOf(activityDeviceDetailBinding.address.getText());
+        if (name.equals("----") || name.equals("") || address.equals("")) {
+          Toast.makeText(this, getString(R.string.toast_config), Toast.LENGTH_SHORT).show();
+          return;
+        }
+        device.name = name;
+        device.address = device.isLinkDevice() ? device.uuid : address;
+          String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
+        try { device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr); } catch (NumberFormatException e) { device.ppi = 0; }
+        if (device.ppi < 0) device.ppi = 0;
+        device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
+        device.serverPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.serverPort.getText()));
       }
-      device.name = name;
-      device.address = device.isLinkDevice() ? device.uuid : address;
-      device.startApp = String.valueOf(activityDeviceDetailBinding.startApp.getText());
-      // 自定义 PPI：留空或非法则用默认(0)
-      String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
-      try {
-        device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr);
-      } catch (NumberFormatException e) {
-        device.ppi = 0;
-      }
-      if (device.ppi < 0) device.ppi = 0;
-      device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
-      device.serverPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.serverPort.getText()));
-      // 自定义分辨率
+      // 自定义分辨率（两种模式都要）
       String width = String.valueOf(activityDeviceDetailBinding.customResolutionWidth.getText());
       String height = String.valueOf(activityDeviceDetailBinding.customResolutionHeight.getText());
       device.customResolutionOnConnect = false;
-      if (activityDeviceDetailBinding.customResolution.getVisibility() != View.GONE && !width.equals("") && !height.equals("") && Integer.parseInt(width) >= 500 && Integer.parseInt(height) >= 500) {
+      if (activityDeviceDetailBinding.customResolution.getVisibility() != View.GONE
+          && !width.equals("") && !height.equals("")
+          && Integer.parseInt(width) >= 500 && Integer.parseInt(height) >= 500) {
         device.customResolutionOnConnect = true;
         device.customResolutionWidth = Integer.parseInt(width);
         device.customResolutionHeight = Integer.parseInt(height);
+      }
+      if (configPkg != null) {
+        // APP 独立配置：写 AppStore，不写设备数据库
+        AppStore.saveConfig(device.uuid, configPkg, device);
+        Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
+        finish();
+        return;
       }
       // 更新数据库
       if (isNew) AppData.dbHelper.insert(device);
@@ -304,9 +342,7 @@ public class DeviceDetailActivity extends Activity {
 
     // 选中应用：回填包名到单应用输入框并关闭
     view.appList.setOnItemClickListener((parent, itemView, position, id) -> {
-      String label = adapter.getItem(position);
-      String pkg = pkgOfLabel.get(label);
-      if (pkg != null) activityDeviceDetailBinding.startApp.setText(pkg);
+      // 单应用投屏已移到投屏方式选择界面，这里仅关闭弹窗
       dialog.cancel();
     });
 

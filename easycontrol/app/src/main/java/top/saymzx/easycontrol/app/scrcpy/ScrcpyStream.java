@@ -67,7 +67,7 @@ public class ScrcpyStream {
     String singleApp = device.startApp == null ? "" : device.startApp;
     int maxSize = device.maxSize;
     if (maxSize != 0
-      && !"".equals(singleApp)
+      && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
       && device.customResolutionOnConnect
       && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
       maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
@@ -120,8 +120,9 @@ public class ScrcpyStream {
        .append("send_device_meta=true ")
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
-    if (!singleApp.isEmpty()) {
-      // 单应用投屏：新建虚拟显示。
+    if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+      // 空扩展屏 / 单应用投屏：新建虚拟显示。
+      // singleApp 为空即"空扩展屏"（虚拟屏不启动任何应用）。
       // 若启用了「连接时修改分辨率」，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
       // 自定义 PPI 通过 /dpi 附加。应用在连接后通过 TYPE_START_APP 控制消息启动。
       int dpi = device.ppi > 0 ? device.ppi : 0;
