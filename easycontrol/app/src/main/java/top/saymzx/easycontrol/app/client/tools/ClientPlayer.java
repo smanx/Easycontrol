@@ -2,6 +2,8 @@ package top.saymzx.easycontrol.app.client.tools;
 
 import android.view.Surface;
 
+import java.nio.ByteBuffer;
+
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.scrcpy.ScrcpyPlayer;
@@ -38,6 +40,11 @@ public class ClientPlayer {
       PublicTools.logToast("player", "scrcpy: " + e.getMessage(), false);
       scrcpyPlayer = null;
     }
+  }
+
+  // 无缝切换 APP：在已有 scrcpy 控制通道上发送 START_APP（不重建数据流）
+  public void sendControl(ByteBuffer data) {
+    if (scrcpyPlayer != null) scrcpyPlayer.sendControl(data);
   }
 
   public void close() {

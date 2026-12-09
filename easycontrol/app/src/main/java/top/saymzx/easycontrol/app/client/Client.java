@@ -34,6 +34,9 @@ public class Client {
   private Device device;
   // 连接结果回调（成功 true / 失败 false），供投屏方式选择界面决定何时关闭
   private MyInterface.MyFunctionBoolean connectCallback = null;
+  // 当前投屏方式与 APP（用于无缝切换判断）
+  private int currentCastMode = top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+  private String currentApp = "";
 
   public Client(Device device) {
     this(device, null);
@@ -65,6 +68,9 @@ public class Client {
     // 连接
     clientStream = new ClientStream(device, bool -> {
       if (bool) {
+        // 记录当前投屏方式与 APP
+        currentCastMode = device.castMode;
+        currentApp = device.startApp == null ? "" : device.startApp;
         // 通知调用方连接成功
         if (connectCallback != null) connectCallback.run(true);
         // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
@@ -108,16 +114,37 @@ public class Client {
 
   // 带 loading 宿主的启动入口：host 为发起投屏的 Activity，保证 loading 可见
   public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host) {
+    startDevice(device, callback, host, false);
+  }
+
+  // forceRebuild=true：忽略已有连接，用 device 的配置强制重建（配置不同时“使用新配置”走这里）
+  public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host, boolean forceRebuild) {
     if (device == null) return;
     Client client = allClient.get(device.uuid);
-    if (client != null) {
-      // 设备仍在投屏中（例如当前处于小窗/迷你窗），此时重新点击投屏不应静默忽略，
-      // 而应把已有的画面重新唤出为全屏，否则用户会感觉“点了没反应”。
-      if (client.clientController != null && !client.isClosed) {
-        // 按设备原有的“连接时进入的界面”设置重新唤出画面
-        client.clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
-        if (callback != null) callback.run(true); // 已在投屏，视为成功
-      } else if (callback != null) callback.run(false);
+    if (forceRebuild) {
+      if (client != null && !client.isClosed) client.close(null);
+      preCheckQuality(device, callback, host);
+      return;
+    }
+    if (client != null && client.clientController != null && !client.isClosed) {
+      final int MIRROR = top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+      // 空扩展屏(EXTEND)与单应用(APP)共用同一个虚拟屏，归为“扩展屏”一类
+      boolean targetExtended = device.castMode != MIRROR;
+      boolean curExtended = client.currentCastMode != MIRROR;
+      if (targetExtended == curExtended) {
+        // 同一类投屏：不重建数据流、不重建悬浮窗（避免 Surface 失效），投屏画面本就在 CastActivity 之后显示
+        if (targetExtended) {
+          // 扩展屏→扩展屏：同一虚拟屏上无缝切换 APP（A→B→空→A），数据流不断
+          client.currentCastMode = device.castMode;
+          switchApp(device.uuid, device.startApp);
+        }
+        // 镜像→镜像：不做任何新连接、不出现任何内容
+        if (callback != null) callback.run(true);
+      } else {
+        // 镜像↔扩展：必须重建数据流（new_display 是启动参数，运行时不可变）
+        client.close(null);
+        preCheckQuality(device, callback, host);
+      }
       return;
     }
     // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
@@ -215,6 +242,71 @@ public class Client {
       }
     }
     return max;
+  }
+
+  // 设备是否正在投屏（列表标识用）
+  public static boolean isCasting(String uuid) {
+    Client client = allClient.get(uuid);
+    return client != null && !client.isClosed;
+  }
+
+  // 当前连接实际生效的配置快照（首次投屏时的配置；无缝切换不更新，符合“上一个应用配置”语义）
+  public static Device getCurrentConfig(String uuid) {
+    Client client = allClient.get(uuid);
+    return client == null || client.isClosed ? null : client.device;
+  }
+
+  // 比较“当前连接生效配置”与目标配置的关键启动参数是否一致（这些参数连接建立后不可变）
+  public static boolean isSameStreamConfig(String uuid, Device target) {
+    Client client = allClient.get(uuid);
+    if (client == null || client.isClosed || client.device == null || target == null) return false;
+    Device cur = client.device;
+    return cur.customResolutionOnConnect == target.customResolutionOnConnect
+        && cur.customResolutionWidth == target.customResolutionWidth
+        && cur.customResolutionHeight == target.customResolutionHeight
+        && cur.maxSize == target.maxSize
+        && cur.ppi == target.ppi
+        && cur.maxFps == target.maxFps
+        && cur.maxVideoBit == target.maxVideoBit
+        && cur.useH265 == target.useH265
+        && cur.isAudio == target.isAudio;
+  }
+
+  public static int getCastMode(String uuid) {
+    Client client = allClient.get(uuid);
+    return client == null ? -1 : client.currentCastMode;
+  }
+
+  public static String getCurrentApp(String uuid) {
+    Client client = allClient.get(uuid);
+    return client == null ? null : client.currentApp;
+  }
+
+  // 无缝切换扩展屏上的 APP：仅发 TYPE_START_APP，不重建数据流
+  public static boolean switchApp(String uuid, String pkg) {
+    Client client = allClient.get(uuid);
+    if (client == null || client.clientController == null || client.isClosed) return false;
+    client.currentApp = pkg == null ? "" : pkg;
+    if (client.clientPlayer == null) return false;
+    if (client.currentApp.isEmpty()) {
+      // 空扩展屏：Android 的 HOME 键只会回到主屏、无法作用于虚拟屏；
+      // 改为在被控端查默认桌面包名，用 START_APP 在虚拟屏上打开空桌面（会 force-stop 当前 APP），数据流不断
+      new Thread(() -> {
+        try {
+          String out = client.clientStream.runShell(
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1 | cut -d/ -f1");
+          if (out != null && !out.trim().isEmpty())
+            client.clientPlayer.sendControl(
+              top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(out.trim()));
+        } catch (Exception ignored) {
+        }
+      }, "switch-empty-display").start();
+      return true;
+    }
+    // 直接在已有 scrcpy 控制通道发送 START_APP（与首次启动 APP 同一路径），数据流不断
+    client.clientPlayer.sendControl(
+      top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(client.currentApp));
+    return true;
   }
 
   public static Device getDevice(String uuid) {

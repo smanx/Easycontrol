@@ -80,6 +80,9 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     devicesItemBinding.deviceIcon.setImageResource(device.isNetworkDevice() ? R.drawable.wifi : R.drawable.link);
     devicesItemBinding.deviceType.setText(context.getString(device.isNetworkDevice() ? R.string.main_device_type_network : R.string.main_device_type_link));
     devicesItemBinding.deviceName.setText(device.name);
+    // 投屏中标识：该设备正在投屏时显示标记
+    devicesItemBinding.castingTag.setVisibility(
+      top.saymzx.easycontrol.app.client.Client.isCasting(device.uuid) ? View.VISIBLE : View.GONE);
     View root = devicesItemBinding.getRoot();
     // 按压反馈：按下轻微缩小，抬起带回弹，点击/滚动都有灵动反馈
     final boolean[] longPressTriggered = {false};

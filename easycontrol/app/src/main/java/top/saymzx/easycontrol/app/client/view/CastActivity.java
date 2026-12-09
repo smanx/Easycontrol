@@ -237,9 +237,41 @@ public class CastActivity extends Activity {
     } else {
       d.startApp = "";
     }
-    // 连接过程显示 loading（依附本界面，确保可见）；连接成功才关闭选择界面，失败保留
-    Client.startDevice(d, success -> {
-      if (success) AppData.uiHandler.post(this::finish);
-    }, this);
+    // 扩展屏→扩展屏：比较当前生效配置与目标 APP 配置
+    if (Client.isCasting(d.uuid) && mode != CastMode.MIRROR
+        && Client.getCastMode(d.uuid) != CastMode.MIRROR) {
+      if (Client.isSameStreamConfig(d.uuid, d)) {
+        // 配置相同：无感切换（不区分 A→B / B→A，只看即将用的配置与当前生效配置是否一致）
+        Client.startDevice(d, null, this);
+      } else {
+        // 配置不同：弹三选一
+        showConfigConflictDialog(d);
+      }
+      return;
+    }
+    // 投屏成功或失败都保留选择界面，不自动返回列表；方便继续切换投屏方式/APP（无缝切换）
+    Client.startDevice(d, null, this);
+  }
+
+  // 配置不同时的三选一：沿用上一个配置（无缝）/ 使用当前 APP 配置（重建）/ 取消
+  private void showConfigConflictDialog(Device d) {
+    AlertDialog dialog = new AlertDialog.Builder(this)
+        .setTitle(R.string.config_conflict_title)
+        .setMessage(R.string.config_conflict_message)
+        .setCancelable(false)
+        .setPositiveButton(R.string.config_conflict_keep_old, (dd, which) ->
+            Client.startDevice(d, null, this)) // 沿用旧配置：走现有无缝切换分支
+        .setNeutralButton(R.string.config_conflict_use_new, (dd, which) ->
+            Client.startDevice(d, null, this, true)) // 使用新配置：强制重建连接
+        .setNegativeButton(R.string.config_conflict_cancel, null)
+        .create();
+    // 投屏悬浮窗是 TYPE_APPLICATION_OVERLAY，普通 Dialog 会被它盖住；
+    // 这里把弹框也设为同类型（后显示的层级更高），确保选择框浮在投屏画面之上。
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+    } else {
+      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_PHONE);
+    }
+    dialog.show();
   }
 }

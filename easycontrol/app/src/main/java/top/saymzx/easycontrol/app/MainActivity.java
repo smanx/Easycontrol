@@ -56,6 +56,13 @@ public class MainActivity extends Activity {
   }
 
   @Override
+  protected void onResume() {
+    super.onResume();
+    // 返回设备列表时刷新“投屏中”标识（投屏连接/断开状态可能已变化）
+    if (deviceListAdapter != null) deviceListAdapter.notifyDataSetChanged();
+  }
+
+  @Override
   protected void onDestroy() {
     myBroadcastReceiver.unRegister(this);
     super.onDestroy();
