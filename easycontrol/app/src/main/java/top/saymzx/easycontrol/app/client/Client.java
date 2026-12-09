@@ -25,6 +25,8 @@ public class Client {
   // 自动重连冷却：避免后台被 ROM 反复切断时疯狂重连
   private static final HashMap<String, Long> lastReconnectTime = new HashMap<>();
   private static final long RECONNECT_COOLDOWN_MS = 10000;
+  // 断线重连前记录的视图状态（1=悬浮图标 2=悬浮窗 3=全屏），重连成功后按此恢复
+  private static final HashMap<String, Integer> reconnectViewMode = new HashMap<>();
   private boolean isClosed = false;
 
   // 组件
@@ -80,8 +82,11 @@ public class Client {
         clientController = new ClientController(device, clientStream, () -> clientPlayer = new ClientPlayer(device.uuid, clientStream));
         // 临时设备
         boolean isTempDevice = device.isTempDevice();
-        // 启动界面
-        clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
+        // 启动界面：重连时优先恢复断线前的视图状态，否则按连接配置
+        Integer savedMode = reconnectViewMode.remove(device.uuid);
+        if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
+        else if (savedMode != null && savedMode == 3) clientController.handleAction("changeToFull", null, 0);
+        else clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
         // 运行启动时操作
         if (device.customResolutionOnConnect) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(device.customResolutionWidth, device.customResolutionHeight), 0);
         // “连接时唤醒”与“连接时关闭背光”语义冲突：若选了关背光，就跳过唤醒，
@@ -162,10 +167,20 @@ public class Client {
     Client client = allClient.get(uuid);
     if (client == null || client.isClosed) return;
     final Device device = client.device;
-    // 清理旧连接（传 null 避免弹"连接断开"错误），再重新连接
+    // 是否重连只看配置 reconnectOnClose，与充电状态无关：
+    // 有配置 → 记录断线前视图状态后重连；无配置 → 关闭连接并弹“连接断开”提示
+    final int savedViewMode = client.clientController != null ? client.clientController.viewMode : 0;
     AppData.uiHandler.post(() -> {
-      client.close(null);
-      startDevice(device);
+      if (device.reconnectOnClose) {
+        reconnectViewMode.put(uuid, savedViewMode); // 暂存视图状态，重连成功后恢复
+        client.close(null);                         // 静默关闭（不弹断开提示）
+        startDevice(device);
+      } else {
+        // 不重连：弹提示并彻底关闭
+        java.nio.ByteBuffer msg = java.nio.ByteBuffer.wrap(
+          AppData.applicationContext.getString(R.string.toast_stream_closed).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        client.close(msg);
+      }
     });
   }
 

@@ -76,6 +76,8 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   private SmallView smallView;
   private MiniView miniView;
   private FullActivity fullView;
+  // 当前视图状态：1=悬浮图标(Mini) 2=悬浮窗(Small) 3=全屏(Full)，供断线重连后恢复原状态
+  public volatile int viewMode = 0;
 
   private Pair<Integer, Integer> videoSize;
   private Pair<Integer, Integer> maxSize;
@@ -253,6 +255,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   private synchronized void changeToFull() {
+    viewMode = 3;
     // 必须在 uiHandler 里先移除小窗悬浮窗、再启动 FullActivity。
     // 若 startActivity 先于悬浮窗 removeView 执行，带 FLAG_NOT_FOCUSABLE 的悬浮窗会短暂盖在
     // 全屏 Activity 之上，导致 InputDispatcher 认为"有 focused application 但无 focused window"，
@@ -266,6 +269,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   private synchronized void changeToSmall() {
+    viewMode = 2;
     hide();
     if (noFloatPermission()) {
       PublicTools.logToast("controller", AppData.applicationContext.getString(R.string.toast_float_per), true);
@@ -278,6 +282,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   private synchronized void changeToMini(ByteBuffer byteBuffer) {
+    viewMode = 1;
     hide();
     if (noFloatPermission()) {
       PublicTools.logToast("controller", AppData.applicationContext.getString(R.string.toast_float_per), true);
