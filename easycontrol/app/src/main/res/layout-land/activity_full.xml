@@ -81,8 +81,24 @@
       android:orientation="horizontal" />
   </LinearLayout>
 
+  <!-- 全屏悬浮控制按钮（横屏）：半透明圆底、可拖动；单击展开控制条 -->
   <ImageView
+    android:background="@drawable/floating_more_bg"
     android:id="@+id/button_more"
+    android:layout_width="44dp"
+    android:layout_height="44dp"
+    android:layout_gravity="top|start"
+    android:layout_marginStart="8dp"
+    android:layout_marginTop="8dp"
+    android:focusable="false"
+    android:padding="10dp"
+    android:src="@drawable/bars"
+    android:tint="@color/onBlackBacnground"
+    tools:ignore="ContentDescription" />
+
+  <!-- 导航条显示时用的固定三点按钮（横屏原位置，展开控制条入口） -->
+  <ImageView
+    android:id="@+id/button_more_fixed"
     android:layout_width="40dp"
     android:layout_height="60dp"
     android:layout_gravity="top|start"
@@ -91,7 +107,9 @@
     android:rotation="90"
     android:paddingTop="20dp"
     android:src="@drawable/more"
-    android:tint="@color/onCardBackground" />
+    android:tint="@color/onCardBackground"
+    android:visibility="gone"
+    tools:ignore="ContentDescription" />
 
   <LinearLayout
     android:id="@+id/bar_view"

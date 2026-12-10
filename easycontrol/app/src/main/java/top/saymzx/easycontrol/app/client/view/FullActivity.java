@@ -58,6 +58,34 @@ public class FullActivity extends Activity implements SensorEventListener {
       AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
   }
 
+  // 悬浮按钮位置记忆：横竖屏分别保存/恢复，下次进入全屏回到上次位置
+  private String morePosKey() {
+    boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    return land ? "l" : "p";
+  }
+
+  private void restoreMorePos() {
+    android.content.SharedPreferences sp = getSharedPreferences("easycontrol_float_btn", MODE_PRIVATE);
+    String k = morePosKey();
+    int defX = PublicTools.dp2px(8f), defY = PublicTools.dp2px(8f);
+    int x = sp.getInt("x_" + k, defX);
+    int y = sp.getInt("y_" + k, defY);
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    lp.leftMargin = x;
+    lp.topMargin = y;
+    activityFullBinding.buttonMore.setLayoutParams(lp);
+  }
+
+  private void saveMorePos() {
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    getSharedPreferences("easycontrol_float_btn", MODE_PRIVATE).edit()
+      .putInt("x_" + morePosKey(), lp.leftMargin)
+      .putInt("y_" + morePosKey(), lp.topMargin)
+      .apply();
+  }
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
@@ -82,6 +110,7 @@ public class FullActivity extends Activity implements SensorEventListener {
     }
     // 按键监听
     setButtonListener();
+    restoreMorePos(); // 恢复悬浮按钮上次位置
     setKeyEvent();
     // 更新textureView
     activityFullBinding.textureViewLayout.addView(clientController.getTextureView(), 0);
@@ -204,13 +233,17 @@ public class FullActivity extends Activity implements SensorEventListener {
           return true;
         case MotionEvent.ACTION_UP:
           wakeMore();
-          if (!moreMoved) changeBarView(); // 单击（未拖动）→ 展开控制条
+          if (moreMoved) saveMorePos();    // 拖动结束：记忆位置
+          else changeBarView();            // 单击（未拖动）→ 展开控制条
           return true;
         case MotionEvent.ACTION_CANCEL:
+          if (moreMoved) saveMorePos();
           return true;
       }
       return true;
     });
+    // 导航条显示时的固定三点按钮：展开控制条（控制条内有切换导航条的入口）
+    activityFullBinding.buttonMoreFixed.setOnClickListener(v -> changeBarView());
     activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
       autoRotate = !autoRotate;
       AppData.setting.setAutoRotate(autoRotate);
@@ -218,27 +251,34 @@ public class FullActivity extends Activity implements SensorEventListener {
     });
   }
 
-  // 导航栏隐藏
+  // 导航栏显隐：悬浮按钮与导航条互斥——导航条显示时隐藏悬浮按钮，隐藏导航条时才出现
   private void setNavBarHide(boolean isShow) {
     navBarShown = isShow;
     clientController.setNavBarShown(isShow);
     activityFullBinding.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
     activityFullBinding.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
-    // 悬浮控制按钮首次显示时提示一次用法
-    android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
-    if (!tips.getBoolean("floating_more", false)) {
-      Toast.makeText(this, "单击悬浮按钮展开控制条，按住可拖动位置", Toast.LENGTH_LONG).show();
-      tips.edit().putBoolean("floating_more", true).apply();
+    // 悬浮按钮与导航条互斥：导航条显示时用固定三点按钮展开控制条，隐藏后才用悬浮按钮
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    activityFullBinding.buttonMoreFixed.setVisibility(isShow ? View.VISIBLE : View.GONE);
+    if (isShow) {
+      activityFullBinding.buttonMore.setVisibility(View.GONE);
+    } else {
+      activityFullBinding.buttonMore.setVisibility(View.VISIBLE);
+      activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+      AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+      // 首次隐藏导航条时提示一次用法
+      android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
+      if (!tips.getBoolean("floating_more", false)) {
+        Toast.makeText(this, "单击悬浮按钮展开控制条，按住可拖动位置", Toast.LENGTH_LONG).show();
+        tips.edit().putBoolean("floating_more", true).apply();
+      }
     }
   }
 
   private void changeBarView() {
     boolean toShowView = activityFullBinding.barView.getVisibility() == View.GONE;
-    // 控制条展开期间悬浮按钮保持不透明；收起后恢复计时自动淡化
-    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
-    if (!toShowView) AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+    // 悬浮按钮显隐只由导航条决定（setNavBarHide），与控制条无关；这里只管控制条动画
     boolean isLandscape = lastOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || lastOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
     ViewTools.viewAnim(activityFullBinding.barView, toShowView, 0, PublicTools.dp2px(40f) * (isLandscape ? -1 : 1), (isStart -> {
       if (isStart && toShowView) activityFullBinding.barView.setVisibility(View.VISIBLE);

@@ -99,6 +99,21 @@
     android:tint="@color/onBlackBacnground"
     tools:ignore="ContentDescription" />
 
+  <!-- 导航条显示时用的固定三点按钮（展开控制条入口）；隐藏导航条后由悬浮按钮接管 -->
+  <ImageView
+    android:background="@drawable/button_click"
+    android:id="@+id/button_more_fixed"
+    android:layout_width="60dp"
+    android:layout_height="40dp"
+    android:layout_gravity="bottom|start"
+    android:focusable="false"
+    android:padding="2dp"
+    android:paddingStart="20dp"
+    android:src="@drawable/more"
+    android:tint="@color/onCardBackground"
+    android:visibility="gone"
+    tools:ignore="ContentDescription" />
+
   <LinearLayout
     android:id="@+id/bar_view"
     android:layout_width="wrap_content"
