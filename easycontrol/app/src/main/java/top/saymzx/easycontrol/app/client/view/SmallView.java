@@ -246,14 +246,21 @@ public class SmallView extends ViewOutlineProvider {
     }
     String[] names = apps.values().toArray(new String[0]);
     String[] pkgs = apps.keySet().toArray(new String[0]);
-    new android.app.AlertDialog.Builder(AppData.mainActivity)
+    android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
       .setTitle(R.string.switch_app_title)
       .setItems(names, (d, which) -> {
         Client.switchApp(device.uuid, pkgs[which]);
         top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.uuid, pkgs[which], names[which]);
       })
       .setNegativeButton(android.R.string.cancel, null)
-      .show();
+      .create();
+    // 投屏悬浮窗是 TYPE_APPLICATION_OVERLAY，普通 Dialog 会被它盖住；
+    // 这里把弹框也设为同类型（后显示的层级更高），确保浮在投屏画面之上。
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+    else
+      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_PHONE);
+    dialog.show();
   }
 
   // 导航栏隐藏

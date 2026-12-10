@@ -45,6 +45,8 @@ public class CastActivity extends Activity {
     ViewTools.setLocale(this);
     binding = ActivityCastBinding.inflate(getLayoutInflater());
     setContentView(binding.getRoot());
+    // 进入页面不让搜索框自动聚焦、不弹输入法
+    binding.getRoot().requestFocus();
     String uuid = getIntent().getStringExtra("uuid");
     device = AppData.dbHelper.getByUUID(uuid);
     if (device == null) { finish(); return; }

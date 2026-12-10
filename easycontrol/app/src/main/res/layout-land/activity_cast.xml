@@ -4,6 +4,8 @@
   android:layout_width="match_parent"
   android:layout_height="match_parent"
   android:background="@color/background"
+  android:focusable="true"
+  android:focusableInTouchMode="true"
   android:orientation="horizontal"
   tools:context=".client.view.CastActivity">
 
@@ -229,6 +231,7 @@
           android:id="@+id/app_search"
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
+          android:focusableInTouchMode="true"
           android:background="@drawable/cast_search_bg"
           android:drawableStart="@drawable/cast_search_icon"
           android:drawableTint="@color/onCardBackgroundSecond"

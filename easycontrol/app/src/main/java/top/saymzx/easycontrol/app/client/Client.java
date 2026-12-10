@@ -51,22 +51,29 @@ public class Client {
 
   // loadingHost：loading 依附的 Activity（从投屏选择界面发起时传该界面，避免 loading 被盖住）
   public Client(Device device, Integer maxSizeOverride, MyInterface.MyFunctionBoolean callback, android.app.Activity loadingHost) {
+    this(device, maxSizeOverride, callback, loadingHost, null);
+  }
+
+  // 带外部 loading 的构造：预检阶段已显示 loading，连接阶段复用同一个，避免闪断
+  public Client(Device device, Integer maxSizeOverride, MyInterface.MyFunctionBoolean callback, android.app.Activity loadingHost,
+                Pair<ItemLoadingBinding, Dialog> reusedLoading) {
     this.connectCallback = callback;
-    doConnect(device, maxSizeOverride, loadingHost);
+    doConnect(device, maxSizeOverride, loadingHost, reusedLoading);
   }
 
   // maxSizeOverride：连接前预检+用户弹框决定后的有效 max_size（null=按 device 原配置）
   public Client(Device device, Integer maxSizeOverride) {
-    doConnect(device, maxSizeOverride, null);
+    doConnect(device, maxSizeOverride, null, null);
   }
 
-  private void doConnect(Device device, Integer maxSizeOverride, android.app.Activity loadingHost) {
+  private void doConnect(Device device, Integer maxSizeOverride, android.app.Activity loadingHost,
+                         Pair<ItemLoadingBinding, Dialog> reusedLoading) {
     if (allClient.containsKey(device.uuid)) return;
     this.device = device;
     // loading 依附发起投屏的界面，确保可见；未指定时用 mainActivity（自启动等入口）
     android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
-    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(host);
-    loading.second.show();
+    Pair<ItemLoadingBinding, Dialog> loading = reusedLoading != null ? reusedLoading : ViewTools.createLoading(host);
+    if (!loading.second.isShowing()) loading.second.show();
     // 连接
     clientStream = new ClientStream(device, bool -> {
       if (bool) {
@@ -193,7 +200,21 @@ public class Client {
       new Client(device, null, callback, host);
       return;
     }
+    // 点击投屏瞬间就显示 loading（镜像预检耗时，不能等预检完才显示）
+    final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
+    final Pair<ItemLoadingBinding, Dialog>[] earlyLoading = new Pair[]{null};
+    final boolean[] loadingShown = {false};
+    AppData.uiHandler.post(() -> {
+      try {
+        earlyLoading[0] = ViewTools.createLoading(dialogHost);
+        earlyLoading[0].second.show();
+        loadingShown[0] = true;
+      } catch (Exception ignored) {
+      }
+    });
     new Thread(() -> {
+      // 等 loading 真正 show 出来再开始预检，避免预检太快导致 loading 晚于连接
+      try { Thread.sleep(80); } catch (InterruptedException ignored) {}
       Integer effectiveMaxSize = null; // null=按 device 原配置（不降低）
       int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265);
       try {
@@ -213,9 +234,10 @@ public class Client {
           final int[] decision = {0};       // 1=降低, 2=不降低
           final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
           // 弹框依附发起投屏的界面（CastActivity），否则会被前台的投屏选择界面盖住，用户看不到、像假死
-          final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
           AppData.uiHandler.post(() -> {
             try {
+              // 询问弹框出现时先隐藏 loading，选完再恢复，避免两者叠加
+              if (earlyLoading[0] != null && earlyLoading[0].second.isShowing()) earlyLoading[0].second.dismiss();
               android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(dialogHost)
                 .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
                 .setMessage(dialogHost.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
@@ -238,6 +260,8 @@ public class Client {
           });
           // 带超时等待：即使弹框异常，也不会永久阻塞后台线程
           latch.await(60, java.util.concurrent.TimeUnit.SECONDS);
+          final boolean needRestore = earlyLoading[0] != null && !earlyLoading[0].second.isShowing();
+          if (needRestore) AppData.uiHandler.post(() -> earlyLoading[0].second.show());
           if (decision[0] == 1) effectiveMaxSize = decoderMax; // 用户同意降低
           // 不降低或超时/弹框消失：effectiveMaxSize 保持 null，按原配置（可能黑屏，用户已知情）
         }
@@ -245,7 +269,7 @@ public class Client {
         // 预检失败：不干预，按原配置连接
       }
       final Integer finalMax = effectiveMaxSize;
-      AppData.uiHandler.post(() -> new Client(device, finalMax, callback, host));
+      AppData.uiHandler.post(() -> new Client(device, finalMax, callback, host, earlyLoading[0]));
     }, "easycontrol-precheck").start();
   }
 
