@@ -50,12 +50,57 @@ public class FullActivity extends Activity implements SensorEventListener {
   private final Runnable fadeMoreRunnable = () ->
     activityFullBinding.buttonMore.animate().alpha(MORE_FADE_ALPHA).setDuration(400).start();
 
-  // 恢复悬浮按钮不透明并重新计时；控制条展开时保持不透明
+  // 恢复悬浮按钮不透明并重新计时；菜单展开时不淡化
   private void wakeMore() {
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
     if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
       AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+  }
+
+  // 菜单 toggle：同一个按钮再次点击即隐藏；菜单出现在触发按钮旁边
+  private void toggleMenu(View anchor) {
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE) {
+      hideMenu();
+    } else {
+      showMenuBeside(anchor);
+    }
+  }
+
+  // 把菜单定位到 anchor 旁边（水平居中对齐、优先放下方，放不下放上方），并展开
+  private void showMenuBeside(View anchor) {
+    android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+    getWindowManager().getDefaultDisplay().getMetrics(dm);
+    // 先设为可见才能测量尺寸；初始透明避免定位前闪现
+    activityFullBinding.barView.setAlpha(0f);
+    activityFullBinding.barView.setVisibility(View.VISIBLE);
+    activityFullBinding.barView.post(() -> {
+      int mw = activityFullBinding.barView.getWidth();
+      int mh = activityFullBinding.barView.getHeight();
+      int ax = (int) anchor.getX() + anchor.getWidth() / 2; // anchor 中心 x
+      int ay = (int) anchor.getY();                          // anchor 顶部 y
+      int ab = ay + anchor.getHeight();                      // anchor 底部 y
+      int gap = PublicTools.dp2px(8f);
+      android.view.ViewGroup.MarginLayoutParams lp =
+        (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.barView.getLayoutParams();
+      // 水平：与按钮居中对齐，clamp 到屏幕内
+      lp.leftMargin = Math.max(gap, Math.min(ax - mw / 2, dm.widthPixels - mw - gap));
+      // 垂直：下方放得下放下方，否则放上方
+      if (ab + gap + mh <= dm.heightPixels) lp.topMargin = ab + gap;
+      else lp.topMargin = Math.max(gap, ay - gap - mh);
+      activityFullBinding.barView.setLayoutParams(lp);
+      activityFullBinding.barView.animate().alpha(1f).setDuration(120).start();
+      // 菜单展开：保持悬浮按钮不透明、停掉淡化计时
+      AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+      activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+    });
+  }
+
+  // 收起菜单：恢复淡化计时
+  private void hideMenu() {
+    if (activityFullBinding.barView.getVisibility() != View.VISIBLE) return;
+    activityFullBinding.barView.setVisibility(View.GONE);
+    wakeMore();
   }
 
   // 悬浮按钮位置记忆：横竖屏分别保存/恢复，下次进入全屏回到上次位置
@@ -177,28 +222,28 @@ public class FullActivity extends Activity implements SensorEventListener {
     activityFullBinding.buttonSwitch.setOnClickListener(v -> clientController.handleAction("buttonSwitch", null, 0));
     activityFullBinding.buttonApp.setOnClickListener(v -> {
       clientController.handleAction("changeToApp", null, 0);
-      changeBarView();
+      hideMenu();
     });
     activityFullBinding.buttonMini.setOnClickListener(v -> clientController.handleAction("changeToMini", null, 0));
     activityFullBinding.buttonSmall.setOnClickListener(v -> clientController.handleAction("changeToSmall", null, 0));
     activityFullBinding.buttonClose.setOnClickListener(v -> Client.sendAction(device.uuid, "close", null, 0));
     activityFullBinding.buttonRotate.setOnClickListener(v -> {
       clientController.handleAction("buttonRotate", null, 0);
-      changeBarView();
+      hideMenu();
     });
     activityFullBinding.buttonNavBar.setOnClickListener(v -> {
       setNavBarHide(activityFullBinding.navBar.getVisibility() == View.GONE);
-      changeBarView();
+      hideMenu();
     });
     activityFullBinding.buttonPower.setOnClickListener(v -> {
       clientController.handleAction("buttonPower", null, 0);
-      changeBarView();
+      hideMenu();
     });
     activityFullBinding.buttonLight.setOnClickListener(v -> {
       light = !light;
       activityFullBinding.buttonLight.setImageResource(light ? R.drawable.lightbulb_off : R.drawable.lightbulb);
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
-      changeBarView();
+      hideMenu();
     });
     // 悬浮控制按钮（替代原固定角落的三点按钮）：
     // 单击 → 展开控制条（原三点按钮的长按事件）；按住拖动 → 移动按钮位置
@@ -233,8 +278,8 @@ public class FullActivity extends Activity implements SensorEventListener {
           return true;
         case MotionEvent.ACTION_UP:
           wakeMore();
-          if (moreMoved) saveMorePos();    // 拖动结束：记忆位置
-          else changeBarView();            // 单击（未拖动）→ 展开控制条
+          if (moreMoved) saveMorePos();       // 拖动结束：记忆位置
+          else toggleMenu(v);                 // 单击（未拖动）→ toggle 菜单（出现在按钮旁）
           return true;
         case MotionEvent.ACTION_CANCEL:
           if (moreMoved) saveMorePos();
@@ -242,13 +287,57 @@ public class FullActivity extends Activity implements SensorEventListener {
       }
       return true;
     });
-    // 导航条显示时的固定三点按钮：展开控制条（控制条内有切换导航条的入口）
-    activityFullBinding.buttonMoreFixed.setOnClickListener(v -> changeBarView());
+    // 导航条显示时的固定三点按钮：toggle 菜单（出现在按钮旁）
+    activityFullBinding.buttonMoreFixed.setOnClickListener(v -> toggleMenu(v));
     activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
       autoRotate = !autoRotate;
       AppData.setting.setAutoRotate(autoRotate);
       activityFullBinding.buttonAutoRotate.setImageResource(autoRotate ? R.drawable.un_auto : R.drawable.auto);
     });
+    // 菜单第三行：返回 / 主页 / 最近任务 / 快速切换应用
+    activityFullBinding.buttonMenuBack.setOnClickListener(v -> {
+      clientController.handleAction("buttonBack", null, 0);
+      hideMenu();
+    });
+    activityFullBinding.buttonMenuHome.setOnClickListener(v -> {
+      clientController.handleAction("buttonHome", null, 0);
+      hideMenu();
+    });
+    activityFullBinding.buttonMenuSwitch.setOnClickListener(v -> {
+      clientController.handleAction("buttonSwitch", null, 0);
+      hideMenu();
+    });
+    activityFullBinding.buttonMenuApp.setOnClickListener(v -> {
+      showSwitchAppDialog();
+      hideMenu();
+    });
+    // 切应用入口仅单应用投屏时显示
+    activityFullBinding.buttonMenuApp.setVisibility(
+      Client.getCastMode(device.uuid) == top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+  }
+
+  // 快速切换应用：收藏 + 最近运行（本地即时数据），选中后无缝切换（数据流不断）
+  private void showSwitchAppDialog() {
+    java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
+    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(device.uuid))
+      apps.put(pkg, pkg);
+    for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r :
+      top.saymzx.easycontrol.app.helper.AppStore.getRecents(device.uuid))
+      apps.put(r.pkg, r.name == null || r.name.isEmpty() ? r.pkg : r.name);
+    if (apps.isEmpty()) {
+      Toast.makeText(this, R.string.no_quick_app, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    String[] names = apps.values().toArray(new String[0]);
+    String[] pkgs = apps.keySet().toArray(new String[0]);
+    new android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.switch_app_title)
+      .setItems(names, (d, which) -> {
+        Client.switchApp(device.uuid, pkgs[which]);
+        top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.uuid, pkgs[which], names[which]);
+      })
+      .setNegativeButton(android.R.string.cancel, null)
+      .show();
   }
 
   // 导航栏显隐：悬浮按钮与导航条互斥——导航条显示时隐藏悬浮按钮，隐藏导航条时才出现
@@ -274,16 +363,6 @@ public class FullActivity extends Activity implements SensorEventListener {
         tips.edit().putBoolean("floating_more", true).apply();
       }
     }
-  }
-
-  private void changeBarView() {
-    boolean toShowView = activityFullBinding.barView.getVisibility() == View.GONE;
-    // 悬浮按钮显隐只由导航条决定（setNavBarHide），与控制条无关；这里只管控制条动画
-    boolean isLandscape = lastOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || lastOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
-    ViewTools.viewAnim(activityFullBinding.barView, toShowView, 0, PublicTools.dp2px(40f) * (isLandscape ? -1 : 1), (isStart -> {
-      if (isStart && toShowView) activityFullBinding.barView.setVisibility(View.VISIBLE);
-      else if (!isStart && !toShowView) activityFullBinding.barView.setVisibility(View.GONE);
-    }));
   }
 
   private int lastOrientation = -1;

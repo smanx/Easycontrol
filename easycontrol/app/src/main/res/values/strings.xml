@@ -170,6 +170,10 @@
   <string name="keepalive_notification_title">易控正在投屏</string>
   <string name="keepalive_notification_text">点击返回易控</string>
 
+  <!-- 全屏菜单快速切换应用 -->
+  <string name="switch_app_title">快速切换应用</string>
+  <string name="no_quick_app">暂无收藏或最近运行的应用</string>
+
   <!-- 投屏配置不同时的选择 -->
   <string name="config_conflict_title">投屏配置不同</string>
   <string name="config_conflict_message">目标应用与当前投屏的配置（分辨率、PPI、帧率、码率等）不同。\n\n沿用旧配置：不重建、画面不断，但用上一个应用的配置。\n用新配置重连：按目标应用配置重建，画面会短暂中断。</string>

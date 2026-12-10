@@ -170,6 +170,10 @@
   <string name="keepalive_notification_title">Easycontrol is casting</string>
   <string name="keepalive_notification_text">Tap to return to Easycontrol</string>
 
+  <!-- 全屏菜单快速切换应用 -->
+  <string name="switch_app_title">Quick switch app</string>
+  <string name="no_quick_app">No favorite or recent apps</string>
+
   <!-- 投屏配置不同时的选择 -->
   <string name="config_conflict_title">Different casting configuration</string>
   <string name="config_conflict_message">The target app has a different casting configuration (resolution, PPI, frame rate, bitrate, etc.).\n\nKeep old config: no reconnect, uninterrupted picture, but uses the previous app config.\nReconnect with new config: rebuilds with the target app config; picture briefly interrupts.</string>
