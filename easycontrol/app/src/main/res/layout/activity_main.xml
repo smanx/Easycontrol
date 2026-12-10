@@ -6,12 +6,15 @@
   android:layout_height="match_parent"
   android:background="@color/background">
 
+  <!-- 背景插画：淡化处理，不抢内容 -->
   <ImageView
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layout_gravity="center"
-    android:alpha="0.5"
-    android:padding="15dp"
+    android:alpha="0.28"
+    android:paddingStart="15dp"
+    android:paddingEnd="15dp"
+    android:paddingBottom="40dp"
     android:scaleType="fitEnd"
     android:src="@drawable/main_background" />
 
@@ -20,15 +23,16 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- 标题栏 -->
     <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:gravity="center_vertical"
       android:orientation="horizontal"
       android:paddingStart="20dp"
-      android:paddingTop="10dp"
-      android:paddingEnd="5dp"
-      android:paddingBottom="10dp">
+      android:paddingTop="14dp"
+      android:paddingEnd="14dp"
+      android:paddingBottom="14dp">
 
       <LinearLayout
         android:layout_width="0dp"
@@ -47,42 +51,49 @@
         <TextView
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
           android:maxLines="1"
           android:text="@string/main_poem"
           android:textColor="@color/onBackgroundSecond"
-          android:textSize="@dimen/smallSmallFont" />
+          android:textSize="14sp" />
       </LinearLayout>
 
       <ImageView
         android:id="@+id/button_set"
-        android:layout_width="45dp"
-        android:layout_height="45dp"
-        android:padding="10dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/background_round"
+        android:backgroundTint="@color/cardBackground"
+        android:padding="12dp"
         android:src="@drawable/bars"
         android:tint="@color/onBackground" />
-
     </LinearLayout>
 
+    <!-- 设备列表 -->
     <androidx.recyclerview.widget.RecyclerView
       android:id="@+id/devices_list"
       android:layout_width="match_parent"
-      android:layout_height="match_parent"
-      android:layout_marginTop="6dp"
+      android:layout_height="0dp"
+      android:layout_weight="1"
       android:clipToPadding="false"
-      android:padding="15dp"
+      android:paddingStart="15dp"
+      android:paddingEnd="15dp"
+      android:paddingTop="6dp"
+      android:paddingBottom="100dp"
       tools:listitem="@layout/item_devices_item" />
 
   </LinearLayout>
 
+  <!-- 添加设备 FAB -->
   <ImageView
     android:id="@+id/button_add"
-    android:layout_width="60dp"
-    android:layout_height="60dp"
+    android:layout_width="62dp"
+    android:layout_height="62dp"
     android:layout_gravity="center_horizontal|bottom"
-    android:layout_marginBottom="40dp"
+    android:layout_marginBottom="36dp"
     android:background="@drawable/background_round"
     android:backgroundTint="@color/button"
-    android:elevation="8dp"
+    android:elevation="10dp"
     android:padding="18dp"
     android:src="@drawable/plus"
     android:tint="@color/onButton" />

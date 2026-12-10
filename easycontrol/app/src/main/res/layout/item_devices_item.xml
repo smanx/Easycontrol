@@ -33,15 +33,14 @@
     android:layout_width="0dp"
     android:layout_height="wrap_content"
     android:layout_weight="1"
-    android:gravity="center"
     android:orientation="vertical"
     android:paddingStart="12dp">
 
     <TextView
       android:id="@+id/device_type"
-      android:layout_width="match_parent"
+      android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:layout_marginBottom="1dp"
+      android:layout_marginBottom="3dp"
       android:includeFontPadding="false"
       android:maxLines="1"
       android:text="无线连接"
@@ -58,15 +57,17 @@
       android:text="设备1"
       android:textColor="@color/onCardBackground"
       android:textSize="@dimen/middleFont"
+      android:textStyle="bold"
       tools:ignore="HardcodedText" />
   </LinearLayout>
 
   <!-- 拖动排序把手：按住它上下拖动可调整设备顺序，不影响卡片点击/长按 -->
   <ImageView
     android:id="@+id/drag_handle"
-    android:layout_width="28dp"
-    android:layout_height="28dp"
+    android:layout_width="26dp"
+    android:layout_height="26dp"
     android:layout_marginStart="8dp"
+    android:alpha="0.5"
     android:clickable="true"
     android:contentDescription="@string/drag_sort"
     android:src="@drawable/drag_indicator"

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@color/background"
+  android:orientation="vertical"
+  tools:context=".SetActivity">
+
+  <!-- 标题栏 -->
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="6dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="15dp"
+    android:paddingBottom="4dp">
+
+    <ImageView
+      android:id="@+id/back_button"
+      android:layout_width="42dp"
+      android:layout_height="42dp"
+      android:background="@drawable/button_click"
+      android:padding="12dp"
+      android:src="@drawable/chevron_left"
+      android:tint="@color/onBackground" />
+
+    <TextView
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="4dp"
+      android:layout_weight="1"
+      android:text="@string/set_title"
+      android:textColor="@color/onBackground"
+      android:textSize="@dimen/smallFont"
+      android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp">
+
+    <!-- 左栏：设备列表 + 其他 + 关于 -->
+    <ScrollView
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingEnd="6dp">
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:background="@drawable/background_cron"
+          android:orientation="vertical"
+          android:padding="10dp">
+
+          <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="@string/set_backup_title"
+            android:textColor="@color/onColor1"
+            android:textSize="@dimen/smallSmallFont"
+            android:textStyle="bold" />
+
+          <LinearLayout
+            android:id="@+id/set_backup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="12dp"
+          android:background="@drawable/background_cron"
+          android:orientation="vertical"
+          android:padding="10dp">
+
+          <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="@string/set_other_title"
+            android:textColor="@color/onColor4"
+            android:textSize="@dimen/smallSmallFont"
+            android:textStyle="bold" />
+
+          <LinearLayout
+            android:id="@+id/set_other"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="12dp"
+          android:background="@drawable/background_cron"
+          android:orientation="vertical"
+          android:padding="10dp">
+
+          <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="@string/set_about_title"
+            android:textColor="@color/onColor6"
+            android:textSize="@dimen/smallSmallFont"
+            android:textStyle="bold" />
+
+          <LinearLayout
+            android:id="@+id/set_about"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+        </LinearLayout>
+      </LinearLayout>
+    </ScrollView>
+
+    <!-- 右栏：性能 HUD -->
+    <ScrollView
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/background_cron"
+        android:orientation="vertical"
+        android:padding="10dp">
+
+        <TextView
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginBottom="4dp"
+          android:text="@string/set_hud_title"
+          android:textColor="@color/onColor5"
+          android:textSize="@dimen/smallSmallFont"
+          android:textStyle="bold" />
+
+        <LinearLayout
+          android:id="@+id/set_hud"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical" />
+      </LinearLayout>
+    </ScrollView>
+  </LinearLayout>
+</LinearLayout>

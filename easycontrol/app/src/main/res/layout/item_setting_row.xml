@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:id="@+id/row_root"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:background="@drawable/button_click"
+  android:gravity="center_vertical"
+  android:minHeight="52dp"
+  android:orientation="horizontal"
+  android:paddingStart="12dp"
+  android:paddingTop="8dp"
+  android:paddingEnd="12dp"
+  android:paddingBottom="8dp">
+
+  <FrameLayout
+    android:id="@+id/row_icon_bg"
+    android:layout_width="34dp"
+    android:layout_height="34dp"
+    android:background="@drawable/background_round"
+    android:backgroundTint="@color/color7">
+
+    <ImageView
+      android:id="@+id/row_icon"
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:layout_gravity="center"
+      android:src="@drawable/dir_floder"
+      android:tint="@color/onColor7" />
+  </FrameLayout>
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="12dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <TextView
+      android:id="@+id/row_title"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:textColor="@color/onCardBackground"
+      android:textSize="@dimen/smallSmallFont"
+      android:textStyle="bold"
+      tools:text="设置项" />
+
+    <TextView
+      android:id="@+id/row_detail"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:textColor="@color/onCardBackgroundSecond"
+      android:textSize="@dimen/smallSmallFont"
+      android:visibility="gone"
+      tools:text="说明" />
+  </LinearLayout>
+
+  <FrameLayout
+    android:id="@+id/row_control"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="8dp" />
+</LinearLayout>

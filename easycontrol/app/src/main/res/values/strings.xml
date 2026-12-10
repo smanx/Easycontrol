@@ -29,6 +29,10 @@
   <string name="main_device_type_link">有线连接</string>
 
   <!-- 设置页面：设备列表导入导出 -->
+  <string name="set_title">设置</string>
+  <string name="set_other_title">其他</string>
+  <string name="set_hud_title">性能信息 HUD</string>
+  <string name="set_about_title">关于</string>
   <string name="set_backup_title">设备列表</string>
   <string name="set_backup_export_file">导出列表到文件</string>
   <string name="set_backup_import_file">从文件导入列表</string>
@@ -188,7 +192,7 @@
   <string name="loading_text">加载中…</string>
 
   <!-- 提示文本 -->
-  <string name="toast_change_locale">Ok, you may need to restart the APP</string>
+  <string name="toast_change_locale">已切换语言</string>
   <string name="toast_copy">已复制</string>
   <string name="toast_success">成功</string>
   <string name="toast_fail">失败</string>

@@ -15,7 +15,13 @@ import java.util.Date;
 import java.util.Locale;
 
 import top.saymzx.easycontrol.app.databinding.ActivitySetBinding;
+import top.saymzx.easycontrol.app.databinding.ItemSettingRowBinding;
+import android.widget.Switch;
+import android.widget.Spinner;
+import android.widget.ImageView;
+import android.view.View;
 import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
@@ -42,27 +48,101 @@ public class SetActivity extends Activity {
 
   // 设置默认值
   private void drawUi() {
-    // 设备列表导入导出：合并为一项，点击弹框列出四种操作
-    activitySetBinding.setBackup.addView(ViewTools.createTextCard(this, getString(R.string.set_backup_title), () -> showBackupMenu()).getRoot());
+    // 设备列表导入导出
+    addRow(activitySetBinding.setBackup, R.drawable.link,
+      R.color.color1, R.color.onColor1, getString(R.string.set_backup_title), null, null,
+      v -> showBackupMenu());
     // 其他
-    activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_ip), () -> startActivity(new Intent(this, IpActivity.class))).getRoot());
-    activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_locale), () -> {
-      AppData.setting.setLocale(AppData.setting.getLocale().equals("en") ? "zh" : "en");
-      Toast.makeText(this, getString(R.string.toast_change_locale), Toast.LENGTH_SHORT).show();
-    }).getRoot());
-    // 性能信息 HUD（单独成块）：开关 + 横竖样式 + 选择显示的信息
-    activitySetBinding.setHud.addView(ViewTools.createSwitchCard(this, getString(R.string.set_perf_hud), getString(R.string.set_perf_hud_detail), AppData.setting.getPerfHudEnabled(), isChecked -> AppData.setting.setPerfHudEnabled(isChecked)).getRoot());
-    activitySetBinding.setHud.addView(ViewTools.createSwitchCard(this, getString(R.string.set_perf_hud_show_title), getString(R.string.set_perf_hud_show_title_detail), AppData.setting.getPerfHudShowTitle(), isChecked -> AppData.setting.setPerfHudShowTitle(isChecked)).getRoot());
+    addRow(activitySetBinding.setOther, R.drawable.wifi,
+      R.color.color5, R.color.onColor5, getString(R.string.set_other_ip), null, null,
+      v -> startActivity(new Intent(this, IpActivity.class)));
+    addRow(activitySetBinding.setOther, R.drawable.refresh,
+      R.color.color3, R.color.onColor3, getString(R.string.set_other_locale), null, null,
+      v -> {
+        AppData.setting.setLocale(AppData.setting.getLocale().equals("en") ? "zh" : "en");
+        Toast.makeText(this, getString(R.string.toast_change_locale), Toast.LENGTH_SHORT).show();
+        recreate(); // 立即重建当前界面应用新语言，无需重启 APP
+      });
+    // 性能信息 HUD
+    addSwitchRow(activitySetBinding.setHud, R.drawable.bars,
+      getString(R.string.set_perf_hud), getString(R.string.set_perf_hud_detail),
+      AppData.setting.getPerfHudEnabled(), val -> AppData.setting.setPerfHudEnabled(val));
+    addSwitchRow(activitySetBinding.setHud, R.drawable.bars,
+      getString(R.string.set_perf_hud_show_title), getString(R.string.set_perf_hud_show_title_detail),
+      AppData.setting.getPerfHudShowTitle(), val -> AppData.setting.setPerfHudShowTitle(val));
     String[] hudStyles = {getString(R.string.set_perf_hud_vertical), getString(R.string.set_perf_hud_horizontal)};
     ArrayAdapter<String> hudStyleAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, hudStyles);
     String hudStyleNow = AppData.setting.getPerfHudVertical() ? hudStyles[0] : hudStyles[1];
-    activitySetBinding.setHud.addView(ViewTools.createSpinnerCard(this, getString(R.string.set_perf_hud_style), getString(R.string.set_perf_hud_style_detail), hudStyleNow, hudStyleAdapter, str -> AppData.setting.setPerfHudVertical(hudStyles[0].equals(str))).getRoot());
-    // HUD 显示内容：多选弹窗
-    activitySetBinding.setHud.addView(ViewTools.createTextCard(this, getString(R.string.set_perf_hud_items), () -> showHudItemsDialog()).getRoot());
+    addSpinnerRow(activitySetBinding.setHud, R.drawable.bars,
+      getString(R.string.set_perf_hud_style), getString(R.string.set_perf_hud_style_detail),
+      hudStyleNow, hudStyleAdapter, str -> AppData.setting.setPerfHudVertical(hudStyles[0].equals(str)));
+    addRow(activitySetBinding.setHud, R.drawable.bars,
+      R.color.color7, R.color.onColor7, getString(R.string.set_perf_hud_items), null, null,
+      v -> showHudItemsDialog());
     // 关于
-    activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_website), () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol")).getRoot());
-    activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_privacy), () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/blob/master/PRIVACY.md")).getRoot());
-    activitySetBinding.setAbout.addView(ViewTools.createTextCard(this, getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, () -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/releases/latest")).getRoot());
+    addRow(activitySetBinding.setAbout, R.drawable.dir_floder,
+      R.color.color2, R.color.onColor2, getString(R.string.set_about_website), null, null,
+      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol"));
+    addRow(activitySetBinding.setAbout, R.drawable.o,
+      R.color.color4, R.color.onColor4, getString(R.string.set_about_privacy), null, null,
+      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/blob/master/PRIVACY.md"));
+    addRow(activitySetBinding.setAbout, R.drawable.refresh,
+      R.color.color6, R.color.onColor6, getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, null,
+      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/releases/latest"));
+  }
+
+  // 通用设置行：左侧图标 + 标题/说明 + 右侧控件；点击整行触发
+  private View addRow(android.view.ViewGroup parent, int iconRes, int bgColor, int onColor,
+                      String title, String detail, View control, View.OnClickListener click) {
+    ItemSettingRowBinding row = ItemSettingRowBinding.inflate(getLayoutInflater());
+    row.rowIcon.setImageResource(iconRes);
+    row.rowIconBg.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(bgColor)));
+    row.rowIcon.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(onColor)));
+    row.rowTitle.setText(title);
+    if (detail == null || detail.isEmpty()) row.rowDetail.setVisibility(View.GONE);
+    else { row.rowDetail.setText(detail); row.rowDetail.setVisibility(View.VISIBLE); }
+    if (control != null) {
+      if (control.getParent() != null) ((android.view.ViewGroup) control.getParent()).removeView(control);
+      row.rowControl.addView(control);
+    } else {
+      ImageView arrow = new ImageView(this);
+      arrow.setImageResource(R.drawable.chevron_right);
+      arrow.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.onCardBackgroundSecond)));
+      int size = PublicTools.dp2px(18f);
+      arrow.setLayoutParams(new android.view.ViewGroup.LayoutParams(size, size));
+      row.rowControl.addView(arrow);
+    }
+    row.rowRoot.setOnClickListener(click);
+    android.view.View rowRoot = row.getRoot();
+    if (rowRoot.getParent() != null) ((android.view.ViewGroup) rowRoot.getParent()).removeView(rowRoot);
+    parent.addView(rowRoot);
+    return row.getRoot();
+  }
+
+  private View addSwitchRow(android.view.ViewGroup parent, int iconRes, String title, String detail,
+                            boolean checked, MyInterface.MyFunctionBoolean listener) {
+    Switch sw = new Switch(this);
+    sw.setChecked(checked);
+    sw.setThumbTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
+    sw.setTrackTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
+    sw.setOnCheckedChangeListener((b, v) -> listener.run(v));
+    // 开关自己消费点击，避免整行点击冲突
+    View row = addRow(parent, iconRes, R.color.color5, R.color.onColor5, title, detail, sw, v -> sw.setChecked(!sw.isChecked()));
+    return row;
+  }
+
+  private View addSpinnerRow(android.view.ViewGroup parent, int iconRes, String title, String detail,
+                             String current, ArrayAdapter<String> adapter, MyInterface.MyFunctionString listener) {
+    Spinner sp = new Spinner(this);
+    sp.setAdapter(adapter);
+    sp.setSelection(adapter.getPosition(current));
+    sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+      public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+        listener.run(sp.getSelectedItem().toString());
+      }
+      public void onNothingSelected(android.widget.AdapterView<?> p) {}
+    });
+    return addRow(parent, iconRes, R.color.color7, R.color.onColor7, title, detail, sp, v -> sp.performClick());
   }
 
   // HUD 显示信息项多选弹窗
