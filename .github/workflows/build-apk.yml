@@ -92,38 +92,28 @@ jobs:
           echo "All build attempts failed"
           exit 1
 
-      - name: Sign APKs with fixed keystore
+      - name: Sign APK with fixed keystore
         run: |
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           TAG="${{ steps.meta.outputs.tag }}"
-          # 四个 ABI 分包：armv7 / armv8 / x86 / universal（全架构）
-          declare -A ABI_LABEL=(
-            [armeabi-v7a]=armv7
-            [arm64-v8a]=armv8
-            [x86]=x86
-            [universal]=universal
-          )
-          for ABI in armeabi-v7a arm64-v8a x86 universal; do
-            UNSIGNED="app/build/outputs/apk/release/app-${ABI}-release-unsigned.apk"
-            ALIGNED="app/build/outputs/apk/release/app-${ABI}-release-aligned.apk"
-            LABEL="${ABI_LABEL[$ABI]}"
-            # 输出包名包含 tag 与 ABI（如 Easycontrol-v2.1.13-armv8.apk）
-            APK_NAME="Easycontrol-${TAG}-${LABEL}.apk"
-            "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
-            "$BUILD_TOOLS_DIR/apksigner" sign \
-              --ks ci-keystore.jks \
-              --ks-pass pass:easycontrol2026 \
-              --key-pass pass:easycontrol2026 \
-              --out "app/build/outputs/apk/release/${APK_NAME}" \
-              "$ALIGNED"
-            "$BUILD_TOOLS_DIR/apksigner" verify "app/build/outputs/apk/release/${APK_NAME}"
-            echo "Signed: ${APK_NAME}"
-          done
+          # 输出包名包含 tag（如 Easycontrol-v2.1.13.apk / Easycontrol-manual-23.apk）
+          APK_NAME="Easycontrol-${TAG}.apk"
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            app/build/outputs/apk/release/app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks ci-keystore.jks \
+            --ks-pass pass:easycontrol2026 \
+            --key-pass pass:easycontrol2026 \
+            --out "app/build/outputs/apk/release/${APK_NAME}" \
+            app/build/outputs/apk/release/app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify "app/build/outputs/apk/release/${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Easycontrol-${{ steps.meta.outputs.tag }}-apks
+          name: ${{ env.APK_NAME }}
           path: easycontrol/app/build/outputs/apk/release/Easycontrol-*.apk
           if-no-files-found: error
           retention-days: 30
@@ -136,14 +126,7 @@ jobs:
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           ON_TAG: ${{ steps.meta.outputs.on_tag }}
         run: |
-          # 收集四个 ABI 包：armv7 / armv8 / x86 / universal
-          APK_ARGS=()
-          for APK in app/build/outputs/apk/release/Easycontrol-*.apk; do
-            [ -f "$APK" ] || continue
-            APK_ARGS+=("$APK")
-            echo "Attach: $APK"
-          done
-          echo "Total APKs: ${#APK_ARGS[@]}"
+          APK=$(ls app/build/outputs/apk/release/Easycontrol-*.apk | head -1)
           # 同一 tag 重新触发时，先删掉旧 Release 避免 create 失败
           gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes || true
           if [ "$ON_TAG" = "true" ]; then
@@ -152,12 +135,12 @@ jobs:
             TITLE="Easycontrol ${VERSION} (手动构建 #${GITHUB_RUN_NUMBER})"
           fi
           if [ "$PRERELEASE" = "true" ]; then
-            gh release create "$TAG" "${APK_ARGS[@]}" \
+            gh release create "$TAG" "$APK" \
               --title "$TITLE" \
               --prerelease \
               --generate-notes
           else
-            gh release create "$TAG" "${APK_ARGS[@]}" \
+            gh release create "$TAG" "$APK" \
               --title "$TITLE" \
               --generate-notes
           fi
