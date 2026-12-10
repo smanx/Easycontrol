@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import java.nio.ByteBuffer;
 import java.util.Objects;
@@ -211,6 +212,48 @@ public class SmallView extends ViewOutlineProvider {
       clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
       changeBarView();
     });
+    // 第三行：返回 / 主页 / 最近任务 / 快速切换应用
+    smallView.buttonMenuBack.setOnClickListener(v -> {
+      clientController.handleAction("buttonBack", null, 0);
+      changeBarView();
+    });
+    smallView.buttonMenuHome.setOnClickListener(v -> {
+      clientController.handleAction("buttonHome", null, 0);
+      changeBarView();
+    });
+    smallView.buttonMenuSwitch.setOnClickListener(v -> {
+      clientController.handleAction("buttonSwitch", null, 0);
+      changeBarView();
+    });
+    smallView.buttonMenuApp.setOnClickListener(v -> {
+      showSwitchAppDialog();
+      changeBarView();
+    });
+    // 切应用入口仅单应用投屏时显示
+    smallView.buttonMenuApp.setVisibility(
+      Client.getCastMode(device.uuid) == top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+  }
+
+  // 快速切换应用：收藏 + 最近运行，选中后无缝切换（数据流不断）
+  private void showSwitchAppDialog() {
+    java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
+    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(device.uuid)) apps.put(pkg, pkg);
+    for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r : top.saymzx.easycontrol.app.helper.AppStore.getRecents(device.uuid))
+      apps.put(r.pkg, r.name == null || r.name.isEmpty() ? r.pkg : r.name);
+    if (apps.isEmpty()) {
+      Toast.makeText(AppData.applicationContext, R.string.no_quick_app, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    String[] names = apps.values().toArray(new String[0]);
+    String[] pkgs = apps.keySet().toArray(new String[0]);
+    new android.app.AlertDialog.Builder(AppData.mainActivity)
+      .setTitle(R.string.switch_app_title)
+      .setItems(names, (d, which) -> {
+        Client.switchApp(device.uuid, pkgs[which]);
+        top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.uuid, pkgs[which], names[which]);
+      })
+      .setNegativeButton(android.R.string.cancel, null)
+      .show();
   }
 
   // 导航栏隐藏

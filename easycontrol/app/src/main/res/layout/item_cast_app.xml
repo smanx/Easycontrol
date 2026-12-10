@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:id="@+id/app_row_root"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:background="@drawable/button_click"
+  android:gravity="center_vertical"
+  android:orientation="horizontal"
+  android:paddingStart="10dp"
+  android:paddingTop="9dp"
+  android:paddingEnd="10dp"
+  android:paddingBottom="9dp">
+
+  <FrameLayout
+    android:id="@+id/app_icon_bg"
+    android:layout_width="34dp"
+    android:layout_height="34dp"
+    android:background="@drawable/background_round"
+    android:backgroundTint="@color/color7">
+
+    <ImageView
+      android:id="@+id/app_icon"
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:layout_gravity="center"
+      android:src="@drawable/ic_android"
+      android:tint="@color/onColor7" />
+  </FrameLayout>
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="10dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <TextView
+      android:id="@+id/app_name"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:textColor="@color/onCardBackground"
+      android:textSize="@dimen/smallSmallFont"
+      android:textStyle="bold"
+      tools:text="设置" />
+
+    <TextView
+      android:id="@+id/app_package"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:textColor="@color/onCardBackgroundSecond"
+      android:textSize="@dimen/smallSmallFont"
+      tools:text="com.android.settings" />
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/app_cfg_mark"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="8dp"
+    android:textColor="@color/onCardBackgroundSecond"
+    android:textSize="@dimen/smallSmallFont"
+    tools:text="设备配置" />
+
+  <ImageView
+    android:id="@+id/app_fav_star"
+    android:layout_width="16dp"
+    android:layout_height="16dp"
+    android:layout_marginStart="8dp"
+    android:src="@drawable/plus"
+    android:tint="@color/onColor4"
+    android:visibility="gone" />
+</LinearLayout>

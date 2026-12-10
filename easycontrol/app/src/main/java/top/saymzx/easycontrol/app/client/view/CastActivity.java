@@ -20,6 +20,7 @@ import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ActivityCastBinding;
+import top.saymzx.easycontrol.app.databinding.ItemCastAppBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
@@ -53,12 +54,9 @@ public class CastActivity extends Activity {
     binding.backButton.setOnClickListener(v -> finish());
     binding.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
     binding.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
-    binding.btnApp.setOnClickListener(v -> {
-      binding.appSection.setVisibility(View.VISIBLE);
-      // 收藏/最近运行是本地数据，立即显示，不等远端 APP 列表加载
-      refreshLists("");
-      if (!appsLoaded) loadApps();
-    });
+    // 单应用列表默认展开：收藏/最近运行是本地数据，立即显示；远端列表异步加载
+    refreshLists("");
+    if (!appsLoaded) loadApps();
     binding.appSearch.addTextChangedListener(new TextWatcher() {
       public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
       public void afterTextChanged(Editable s) {}
@@ -150,21 +148,35 @@ public class CastActivity extends Activity {
   }
 
   private View appRow(String pkg) {
-    TextView tv = new TextView(this);
-    tv.setText(labelOf(pkg));
-    tv.setTextColor(getResources().getColor(R.color.onCardBackground));
-    tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
-    tv.setGravity(Gravity.CENTER_VERTICAL);
-    int pad = PublicTools.dp2px(10f);
-    tv.setPadding(pad, pad, pad, pad);
-    tv.setBackgroundResource(R.drawable.background_cron_stroke);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    lp.bottomMargin = PublicTools.dp2px(6f);
-    tv.setLayoutParams(lp);
-    tv.setOnClickListener(v -> startCast(CastMode.APP, pkg, nameOfPkg.get(pkg)));
-    tv.setOnLongClickListener(v -> { showAppMenu(pkg); return true; });
-    return tv;
+    ItemCastAppBinding row = ItemCastAppBinding.inflate(getLayoutInflater());
+    // 应用名（纯名字，去掉可能内嵌的包名），包名单独一行显示
+    String name = nameOfPkg.get(pkg);
+    if (name == null || name.isEmpty()) {
+      for (AppStore.RecentApp r : AppStore.getRecents(device.uuid))
+        if (r.pkg.equals(pkg) && !r.name.isEmpty()) { name = r.name; break; }
+    }
+    if (name == null) name = pkg;
+    int paren = name.indexOf("  (");
+    if (paren > 0) name = name.substring(0, paren);
+    row.appName.setText(name);
+    row.appPackage.setText(pkg);
+    // 配置标记：独立配置橙色 / 设备配置灰色
+    boolean hasCfg = AppStore.hasConfig(device.uuid, pkg);
+    row.appCfgMark.setText(hasCfg ? R.string.cast_cfg_mark : R.string.cast_dev_cfg_mark);
+    row.appCfgMark.setTextColor(getResources().getColor(hasCfg ? R.color.onColor2 : R.color.onCardBackgroundSecond));
+    // 收藏标记
+    row.appFavStar.setVisibility(AppStore.getFavorites(device.uuid).contains(pkg) ? View.VISIBLE : View.GONE);
+    // 图标框随机色（与主界面设备卡片一致）
+    int idx = pkg.hashCode() & 0x7fffffff;
+    int[] colors = {R.color.color1, R.color.color2, R.color.color3, R.color.color4, R.color.color5, R.color.color6, R.color.color7, R.color.color8, R.color.color9};
+    int[] onColors = {R.color.onColor1, R.color.onColor2, R.color.onColor3, R.color.onColor4, R.color.onColor5, R.color.onColor6, R.color.onColor7, R.color.onColor8, R.color.onColor9};
+    int ci = idx % colors.length;
+    row.appIconBg.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(colors[ci])));
+    row.appIcon.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(onColors[ci])));
+    View root = row.getRoot();
+    root.setOnClickListener(v -> startCast(CastMode.APP, pkg, nameOfPkg.get(pkg)));
+    root.setOnLongClickListener(v -> { showAppMenu(pkg); return true; });
+    return root;
   }
 
   private void showAppMenu(String pkg) {

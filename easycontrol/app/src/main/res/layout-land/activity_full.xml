@@ -263,7 +263,7 @@
         android:layout_weight="1"
         android:focusable="false"
         android:padding="4dp"
-        android:src="@drawable/dir_floder"
+        android:src="@drawable/ic_android"
         android:tint="@color/onCardBackground"
         android:visibility="gone" />
     </LinearLayout>

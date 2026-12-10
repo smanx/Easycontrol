@@ -5,6 +5,9 @@
   <string name="cast_mirror">镜像投屏</string>
   <string name="cast_extend">空扩展屏</string>
   <string name="cast_app">单应用</string>
+  <string name="cast_mirror_desc">完整复制被控端屏幕</string>
+  <string name="cast_extend_desc">独立虚拟显示屏</string>
+  <string name="cast_app_desc">仅显示指定应用</string>
   <string name="cast_favorites">收藏</string>
   <string name="cast_recent">最近运行</string>
   <string name="cast_all_apps">所有应用</string>

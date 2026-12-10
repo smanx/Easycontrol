@@ -5,6 +5,9 @@
   <string name="cast_mirror">Mirror screen</string>
   <string name="cast_extend">Empty extended display</string>
   <string name="cast_app">Single app</string>
+  <string name="cast_mirror_desc">Duplicate the remote screen</string>
+  <string name="cast_extend_desc">Independent virtual display</string>
+  <string name="cast_app_desc">Show only the selected app</string>
   <string name="cast_favorites">Favorites</string>
   <string name="cast_recent">Recently used</string>
   <string name="cast_all_apps">All apps</string>
