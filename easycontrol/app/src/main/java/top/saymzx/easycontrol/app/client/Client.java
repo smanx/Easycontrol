@@ -4,7 +4,6 @@ import android.app.Dialog;
 import android.util.Pair;
 
 import java.nio.ByteBuffer;
-import java.util.HashMap;
 import java.util.Objects;
 
 import top.saymzx.easycontrol.app.R;
@@ -21,12 +20,14 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
 public class Client {
-  private static final HashMap<String, Client> allClient = new HashMap<>();
+  // 多实例下 UI 线程（列表标识 isCasting/onBind）与后台线程（连接回调/close）会并发访问，
+  // 用 ConcurrentHashMap 避免遍历时 ConcurrentModificationException 导致闪退。
+  private static final java.util.concurrent.ConcurrentHashMap<String, Client> allClient = new java.util.concurrent.ConcurrentHashMap<>();
   // 自动重连冷却：避免后台被 ROM 反复切断时疯狂重连
-  private static final HashMap<String, Long> lastReconnectTime = new HashMap<>();
+  private static final java.util.concurrent.ConcurrentHashMap<String, Long> lastReconnectTime = new java.util.concurrent.ConcurrentHashMap<>();
   private static final long RECONNECT_COOLDOWN_MS = 10000;
   // 断线重连前记录的视图状态（1=悬浮图标 2=悬浮窗 3=全屏），重连成功后按此恢复
-  private static final HashMap<String, Integer> reconnectViewMode = new HashMap<>();
+  private static final java.util.concurrent.ConcurrentHashMap<String, Integer> reconnectViewMode = new java.util.concurrent.ConcurrentHashMap<>();
   private boolean isClosed = false;
 
   // 组件
