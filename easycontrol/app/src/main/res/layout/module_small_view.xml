@@ -96,7 +96,7 @@
     android:layout_height="wrap_content"
     android:layout_gravity="top|center_horizontal"
     android:layout_marginTop="35dp"
-    android:background="@drawable/background_cron"
+    android:background="@drawable/background_cron_menu"
     android:elevation="6dp"
     android:orientation="vertical"
     android:padding="8dp">

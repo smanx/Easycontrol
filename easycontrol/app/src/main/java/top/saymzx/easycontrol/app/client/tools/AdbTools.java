@@ -98,4 +98,53 @@ public class AdbTools {
       }
     }).start();
   }
+
+  // 安装 APK 到被控端：先推送到临时路径，再用 pm install 安装，最后清理
+  public static void installApk(Device device, InputStream apk, MyInterface.MyFunctionBoolean handle) {
+    new Thread(() -> {
+      try {
+        Adb adb = connectADB(device);
+        String remote = "/data/local/tmp/easycontrol_install_" + UUID.randomUUID() + ".apk";
+        adb.pushFile(apk, remote, null);
+        adb.runAdbCmd("chmod 644 " + remote);
+        // -r 覆盖安装，-t 允许测试包
+        String result = adb.runAdbCmd("pm install -r -t " + remote);
+        adb.runAdbCmd("rm -f " + remote);
+        boolean ok = result != null && result.toLowerCase().contains("success");
+        AppData.uiHandler.post(() -> handle.run(ok));
+      } catch (Exception e) {
+        AppData.uiHandler.post(() -> handle.run(false));
+      }
+    }).start();
+  }
+
+  // 获取被控端某个包的 APK 路径：pm path <pkg> 输出 "package:/data/app/.../base.apk"
+  public static String getApkPath(Device device, String pkg) throws Exception {
+    Adb adb = connectADB(device);
+    String out = adb.runAdbCmd("pm path " + pkg);
+    if (out == null) return null;
+    for (String line : out.split("\\r?\\n")) {
+      String s = line.trim();
+      if (s.startsWith("package:")) return s.substring("package:".length()).trim();
+    }
+    return null;
+  }
+
+  // 从被控端拉取某个包的 APK 到本地输出流（导出到本地 / 安装到本机共用）
+  public static void pullApk(Device device, String pkg, java.io.OutputStream out, MyInterface.MyFunctionBoolean handle) {
+    new Thread(() -> {
+      try {
+        String path = getApkPath(device, pkg);
+        if (path == null || path.isEmpty()) {
+          AppData.uiHandler.post(() -> handle.run(false));
+          return;
+        }
+        Adb adb = connectADB(device);
+        adb.pullFile(path, out, null);
+        AppData.uiHandler.post(() -> handle.run(true));
+      } catch (Exception e) {
+        AppData.uiHandler.post(() -> handle.run(false));
+      }
+    }).start();
+  }
 }

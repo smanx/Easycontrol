@@ -127,6 +127,41 @@ public class Adb {
     } while (!bufferStream.isClosed());
   }
 
+  // 从被控端拉取文件到本地输出流（ADB sync RECV 协议）
+  public void pullFile(String remotePath, java.io.OutputStream out, MyInterface.MyFunctionInt handleProcess) throws Exception {
+    BufferStream bufferStream = open("sync:", false);
+    byte[] pathBytes = (remotePath + "\0").getBytes("UTF-8");
+    bufferStream.write(AdbProtocol.generateSyncHeader("RECV", pathBytes.length));
+    bufferStream.write(ByteBuffer.wrap(pathBytes));
+    long total = 0;
+    int lastProcess = 0;
+    byte[] header = new byte[8];
+    while (true) {
+      byte[] h = bufferStream.readByteArray(8).array();
+      String id = new String(h, 0, 4, "UTF-8");
+      int size = ByteBuffer.wrap(h, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
+      if ("DATA".equals(id)) {
+        byte[] data = bufferStream.readByteArray(size).array();
+        out.write(data);
+        total += size;
+        if (handleProcess != null && total > 0) {
+          int p = (int) (total / 1048576); // 每 MB 回调一次进度
+          if (p != lastProcess) { lastProcess = p; handleProcess.run(p); }
+        }
+      } else if ("DONE".equals(id)) {
+        break;
+      } else if ("FAIL".equals(id)) {
+        byte[] err = bufferStream.readByteArray(size).array();
+        throw new Exception("pull failed: " + new String(err, "UTF-8"));
+      } else {
+        break;
+      }
+    }
+    out.flush();
+    bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
+    bufferStream.close();
+  }
+
   public String runAdbCmd(String cmd) throws Exception {
     BufferStream bufferStream = open("shell:" + cmd, true);
     do {

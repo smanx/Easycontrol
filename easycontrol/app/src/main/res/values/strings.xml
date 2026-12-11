@@ -228,4 +228,19 @@
   <string name="width_fit">宽度适配</string>
   <string name="width_restore">大小还原</string>
 
+  <!-- APK 安装与导出 -->
+  <string name="device_install_apk">安装APP</string>
+  <string name="cast_export_apk">导出到本地</string>
+  <string name="cast_install_local">安装到本机</string>
+  <string name="toast_install_apk_success">安装成功</string>
+  <string name="toast_install_apk_fail">安装失败</string>
+  <string name="toast_install_local_fail">无法发起本机安装</string>
+  <string name="toast_export_apk_success">导出成功</string>
+  <string name="toast_export_apk_fail">导出失败</string>
+  <string name="toast_no_file_picker">未找到文件管理器</string>
+  <string name="toast_install_apk_config_mode">请先保存设备配置再安装APP</string>
+  <string name="install_from_file">从文件选择</string>
+  <string name="install_from_local_app">从本机应用选择</string>
+  <string name="toast_local_apps_empty">没有可安装的本机应用</string>
+
 </resources>

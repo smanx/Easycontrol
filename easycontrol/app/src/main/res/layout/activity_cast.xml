@@ -39,6 +39,16 @@
       android:textSize="@dimen/middleFont"
       android:textStyle="bold"
       tools:text="设备名" />
+
+    <ImageView
+      android:id="@+id/button_install_apk"
+      android:layout_width="48dp"
+      android:layout_height="48dp"
+      android:background="@drawable/button_click"
+      android:contentDescription="@string/device_install_apk"
+      android:padding="13dp"
+      android:src="@drawable/ic_install"
+      android:tint="@color/onBackground" />
   </LinearLayout>
 
   <ScrollView

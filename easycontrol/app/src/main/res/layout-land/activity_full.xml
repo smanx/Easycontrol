@@ -117,7 +117,7 @@
     android:layout_gravity="top|start"
     android:layout_marginStart="8dp"
     android:layout_marginTop="8dp"
-    android:background="@drawable/background_cron"
+    android:background="@drawable/background_cron_menu"
     android:elevation="6dp"
     android:orientation="vertical"
     android:padding="8dp"

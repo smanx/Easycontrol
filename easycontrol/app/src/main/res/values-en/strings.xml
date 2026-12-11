@@ -227,4 +227,19 @@
   <string name="width_fit">Fit width</string>
   <string name="width_restore">Restore size</string>
 
+  <!-- APK install and export -->
+  <string name="device_install_apk">Install APK</string>
+  <string name="cast_export_apk">Export to local</string>
+  <string name="cast_install_local">Install on this device</string>
+  <string name="toast_install_apk_success">Installed successfully</string>
+  <string name="toast_install_apk_fail">Installation failed</string>
+  <string name="toast_install_local_fail">Cannot start local installation</string>
+  <string name="toast_export_apk_success">Exported successfully</string>
+  <string name="toast_export_apk_fail">Export failed</string>
+  <string name="toast_no_file_picker">No file manager found</string>
+  <string name="toast_install_apk_config_mode">Save device config before installing APK</string>
+  <string name="install_from_file">Choose from file</string>
+  <string name="install_from_local_app">Choose from installed apps</string>
+  <string name="toast_local_apps_empty">No local apps available</string>
+
 </resources>

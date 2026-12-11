@@ -2,11 +2,15 @@ package top.saymzx.easycontrol.app.client.view;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextWatcher;
 import android.text.Editable;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -20,6 +24,7 @@ import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ActivityCastBinding;
+import top.saymzx.easycontrol.app.databinding.ItemAppListBinding;
 import top.saymzx.easycontrol.app.databinding.ItemCastAppBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
@@ -30,6 +35,8 @@ import top.saymzx.easycontrol.app.helper.ViewTools;
 
 /** 点击设备后的投屏方式选择：镜像 / 空扩展屏 / 单应用（收藏·最近·全部）。 */
 public class CastActivity extends Activity {
+  private static final int REQUEST_EXPORT_APK = 1002;
+  private String pendingExportPkg = null;
   private ActivityCastBinding binding;
   private Device device;
   private String deviceName;
@@ -37,6 +44,7 @@ public class CastActivity extends Activity {
   private final List<String> allPackages = new ArrayList<>();
   private final Map<String, String> nameOfPkg = new HashMap<>();
   private boolean appsLoaded = false;
+  private static final int REQUEST_INSTALL_APK = 1003;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -54,6 +62,14 @@ public class CastActivity extends Activity {
     binding.castDeviceName.setText(deviceName);
 
     binding.backButton.setOnClickListener(v -> finish());
+    binding.buttonInstallApk.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.device_install_apk)
+      .setItems(new String[]{getString(R.string.install_from_file), getString(R.string.install_from_local_app)}, (d, which) -> {
+        if (which == 0) pickApkFile();
+        else showLocalAppPicker();
+      })
+      .setNegativeButton(android.R.string.cancel, null)
+      .show());
     binding.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
     binding.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
     // 单应用列表默认展开：收藏/最近运行是本地数据，立即显示；远端列表异步加载
@@ -184,33 +200,90 @@ public class CastActivity extends Activity {
   private void showAppMenu(String pkg) {
     boolean fav = AppStore.getFavorites(device.uuid).contains(pkg);
     boolean hasCfg = AppStore.hasConfig(device.uuid, pkg);
+    // 用与 items 顺序一致的 action 列表，避免用数字索引判断（hasCfg 会改变位置）
     List<String> items = new ArrayList<>();
+    List<Runnable> actions = new ArrayList<>();
     items.add(fav ? getString(R.string.cast_unfavorite) : getString(R.string.cast_favorite));
+    actions.add(() -> {
+      AppStore.toggleFavorite(device.uuid, pkg);
+      refreshLists(binding.appSearch.getText().toString().trim().toLowerCase());
+      Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
+    });
     items.add(getString(R.string.cast_config));
-    if (hasCfg) items.add(getString(R.string.cast_reset_config));
+    actions.add(() -> {
+      // APP 独立配置：复用设备配置界面（app 模式）
+      android.content.Intent intent = new android.content.Intent(this, top.saymzx.easycontrol.app.DeviceDetailActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      intent.putExtra("configPkg", pkg);
+      intent.putExtra("configName", String.valueOf(labelOf(pkg)));
+      startActivity(intent);
+    });
+    if (hasCfg) {
+      items.add(getString(R.string.cast_reset_config));
+      actions.add(() -> {
+        // 还原配置：清空 APP 自己的配置，下次启动用设备默认配置
+        AppStore.removeConfig(device.uuid, pkg);
+        refreshLists(binding.appSearch.getText().toString().trim().toLowerCase());
+        Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
+      });
+    }
+    items.add(getString(R.string.cast_export_apk));
+    actions.add(() -> exportApk(pkg));
+    items.add(getString(R.string.cast_install_local));
+    actions.add(() -> installApkToLocal(pkg));
     new AlertDialog.Builder(this)
       .setTitle(labelOf(pkg))
-      .setItems(items.toArray(new String[0]), (d, which) -> {
-        if (which == 0) {
-          AppStore.toggleFavorite(device.uuid, pkg);
-          refreshLists(binding.appSearch.getText().toString().trim().toLowerCase());
-          Toast.makeText(this, fav ? R.string.toast_success : R.string.toast_success, Toast.LENGTH_SHORT).show();
-        } else if (which == 1) {
-          // APP 独立配置：复用设备配置界面（app 模式）
-          android.content.Intent intent = new android.content.Intent(this, top.saymzx.easycontrol.app.DeviceDetailActivity.class);
-          intent.putExtra("uuid", device.uuid);
-          intent.putExtra("configPkg", pkg);
-          intent.putExtra("configName", String.valueOf(labelOf(pkg)));
-          startActivity(intent);
-        } else if (which == 2) {
-          // 还原配置：清空 APP 自己的配置，下次启动用设备默认配置
-          AppStore.removeConfig(device.uuid, pkg);
-          refreshLists(binding.appSearch.getText().toString().trim().toLowerCase());
-          Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
-        }
-      })
+      .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
       .setNegativeButton(android.R.string.cancel, null)
       .show();
+  }
+
+  // 导出 APK 到本地目录：先选目录，再从被控端拉取 APK 写入该目录
+  private void exportApk(String pkg) {
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    try {
+      pendingExportPkg = pkg;
+      startActivityForResult(intent, REQUEST_EXPORT_APK);
+    } catch (Exception e) {
+      Toast.makeText(this, R.string.toast_no_file_picker, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  // 安装到本机：拉取被控端 APK 到本机缓存，再触发系统安装
+  private void installApkToLocal(String pkg) {
+    final Dialog loading = ViewTools.createLoading(this).second;
+    loading.show();
+    java.io.File dir = new java.io.File(getExternalFilesDir(null), "exported");
+    if (!dir.exists()) dir.mkdirs();
+    final java.io.File apkFile = new java.io.File(dir, pkg + ".apk");
+    try {
+      AdbTools.pullApk(device, pkg, new java.io.FileOutputStream(apkFile), ok -> {
+        loading.cancel();
+        if (!ok) {
+          Toast.makeText(this, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+          return;
+        }
+        installLocalApk(apkFile);
+      });
+    } catch (Exception e) {
+      loading.cancel();
+      Toast.makeText(this, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  // 触发本机系统安装（通过 FileProvider 分享 APK）
+  private void installLocalApk(java.io.File apkFile) {
+    try {
+      android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(this,
+        getPackageName() + ".fileprovider", apkFile);
+      Intent intent = new Intent(Intent.ACTION_VIEW);
+      intent.setDataAndType(uri, "application/vnd.android.package-archive");
+      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      startActivity(intent);
+    } catch (Exception e) {
+      Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
+    }
   }
 
   /** 组装本次投屏的临时设备配置并投屏 */
@@ -251,5 +324,133 @@ public class CastActivity extends Activity {
       dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_PHONE);
     }
     dialog.show();
+  }
+
+  // 接收导出目录选择：把 APK 拉取到用户选中的目录
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    // 从文件选择 APK 安装到目标设备
+    if (requestCode == REQUEST_INSTALL_APK) {
+      if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+      try {
+        java.io.InputStream is = getContentResolver().openInputStream(data.getData());
+        installApkStream(is);
+      } catch (Exception e) {
+        Toast.makeText(this, R.string.toast_install_apk_fail, Toast.LENGTH_SHORT).show();
+      }
+      return;
+    }
+    if (requestCode != REQUEST_EXPORT_APK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+    String pkg = pendingExportPkg;
+    pendingExportPkg = null;
+    if (pkg == null) return;
+    android.net.Uri treeUri = data.getData();
+    String displayName = labelOf(pkg) + "_" + pkg + ".apk";
+    try {
+      android.net.Uri docUri = android.provider.DocumentsContract.createDocument(getContentResolver(), treeUri,
+        "application/vnd.android.package-archive", displayName);
+      if (docUri == null) {
+        Toast.makeText(this, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+        return;
+      }
+      final Dialog loading = ViewTools.createLoading(this).second;
+      loading.show();
+      AdbTools.pullApk(device, pkg, getContentResolver().openOutputStream(docUri), ok -> {
+        loading.cancel();
+        Toast.makeText(this, ok ? R.string.toast_export_apk_success : R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+      });
+    } catch (Exception e) {
+      Toast.makeText(this, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  // 从文件选择 APK
+  private void pickApkFile() {
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("application/vnd.android.package-archive");
+    try {
+      startActivityForResult(intent, REQUEST_INSTALL_APK);
+    } catch (Exception e) {
+      Toast.makeText(this, R.string.toast_no_file_picker, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  // 从本机已安装应用列表选择，安装到目标设备
+  private void showLocalAppPicker() {
+    android.content.pm.PackageManager pm = getPackageManager();
+    java.util.List<android.content.pm.ApplicationInfo> infos =
+      pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA);
+    final java.util.List<String> packages = new ArrayList<>();
+    final java.util.Map<String, String> labelOfPkg = new java.util.HashMap<>();
+    final java.util.Map<String, String> pathOfPkg = new java.util.HashMap<>();
+    for (android.content.pm.ApplicationInfo info : infos) {
+      if (info.sourceDir == null) continue;
+      // 只列用户安装的第三方应用
+      if ((info.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+      packages.add(info.packageName);
+      labelOfPkg.put(info.packageName, String.valueOf(pm.getApplicationLabel(info)));
+      pathOfPkg.put(info.packageName, info.sourceDir);
+    }
+    if (packages.isEmpty()) {
+      Toast.makeText(this, R.string.toast_local_apps_empty, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    java.util.Collections.sort(packages, (a, b) -> labelOfPkg.get(a).compareToIgnoreCase(labelOfPkg.get(b)));
+    ItemAppListBinding view = ItemAppListBinding.inflate(LayoutInflater.from(this));
+    Dialog dialog = ViewTools.createDialog(this, true, view.getRoot());
+    final java.util.Map<String, String> labelToPkg = new java.util.HashMap<>();
+    ArrayList<String> labels = new ArrayList<>();
+    for (String pkg : packages) {
+      String text = labelOfPkg.get(pkg) + "  (" + pkg + ")";
+      labelToPkg.put(text, pkg);
+      labels.add(text);
+    }
+    final ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels);
+    view.appList.setAdapter(adapter);
+    view.appSearch.addTextChangedListener(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+      public void afterTextChanged(Editable s) {}
+      public void onTextChanged(CharSequence s, int a, int b, int c) {
+        String kw = s.toString().trim().toLowerCase();
+        labelToPkg.clear();
+        ArrayList<String> filtered = new ArrayList<>();
+        for (String pkg : packages) {
+          String label = labelOfPkg.get(pkg);
+          if (kw.isEmpty() || pkg.toLowerCase().contains(kw) || (label != null && label.toLowerCase().contains(kw))) {
+            String text = label + "  (" + pkg + ")";
+            labelToPkg.put(text, pkg);
+            filtered.add(text);
+          }
+        }
+        adapter.clear();
+        adapter.addAll(filtered);
+        adapter.notifyDataSetChanged();
+        view.appEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+      }
+    });
+    view.appList.setOnItemClickListener((parent, itemView, position, id) -> {
+      String pkg = labelToPkg.get((String) parent.getItemAtPosition(position));
+      String apkPath = pkg == null ? null : pathOfPkg.get(pkg);
+      if (apkPath == null) return;
+      dialog.cancel();
+      try {
+        installApkStream(new java.io.FileInputStream(apkPath));
+      } catch (Exception e) {
+        Toast.makeText(this, R.string.toast_install_apk_fail, Toast.LENGTH_SHORT).show();
+      }
+    });
+    dialog.show();
+  }
+
+  // 用 APK 输入流安装到目标设备
+  private void installApkStream(java.io.InputStream is) {
+    final Dialog loading = ViewTools.createLoading(this).second;
+    loading.show();
+    AdbTools.installApk(device, is, ok -> {
+      loading.cancel();
+      Toast.makeText(this, ok ? R.string.toast_install_apk_success : R.string.toast_install_apk_fail, Toast.LENGTH_SHORT).show();
+    });
   }
 }
