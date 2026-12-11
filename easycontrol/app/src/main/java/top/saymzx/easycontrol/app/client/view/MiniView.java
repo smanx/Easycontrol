@@ -54,6 +54,9 @@ public class MiniView {
     ViewTools.viewAnim(miniView.getRoot(), true, PublicTools.dp2px(-40f), 0, (isStart -> {
       if (isStart) AppData.windowManager.addView(miniView.getRoot(), miniViewParams);
     }));
+    // 本机屏幕常亮策略（悬浮按钮模式）
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_MINI);
     // 超时检测
     if (device.miniTimeoutOnRunning && byteBuffer != null) {
       lastTouchTIme = System.currentTimeMillis();
@@ -69,6 +72,7 @@ public class MiniView {
       if (timeoutListenerThread != null) timeoutListenerThread.interrupt();
     } catch (Exception ignored) {
     }
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
 
   // 超时监听
@@ -93,6 +97,8 @@ public class MiniView {
     AtomicInteger yy = new AtomicInteger();
     AtomicInteger oldYy = new AtomicInteger();
     miniView.getRoot().setOnTouchListener((v, event) -> {
+      if (event.getAction() == MotionEvent.ACTION_DOWN)
+        top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_OUTSIDE:
           lastTouchTIme = System.currentTimeMillis();

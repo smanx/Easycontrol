@@ -99,6 +99,9 @@ public class SmallView extends ViewOutlineProvider {
     clientController.registerPerfHud(perfHud);
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
     isShow = true;
+    // 本机屏幕常亮策略（悬浮小窗模式）
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_SMALL);
   }
 
   public void hide() {
@@ -119,12 +122,15 @@ public class SmallView extends ViewOutlineProvider {
     } catch (Exception ignored) {
     }
     isShow = false;
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
 
   // 设置焦点监听
   @SuppressLint("ClickableViewAccessibility")
   private void setFloatVideoListener() {
     smallView.getRoot().setOnTouchHandle(event -> {
+      if (event.getAction() == MotionEvent.ACTION_DOWN)
+        top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
         if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
         else if (smallViewParams.flags != LayoutParamsFlagNoFocus) {

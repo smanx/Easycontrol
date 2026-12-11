@@ -33,6 +33,13 @@
   <string name="set_other_title">Other</string>
   <string name="set_hud_title">Performance HUD</string>
   <string name="set_about_title">About</string>
+  <string name="set_screen_on_title">Keep screen on</string>
+  <string name="set_screen_on_full">Fullscreen casting</string>
+  <string name="set_screen_on_small">Floating window</string>
+  <string name="set_screen_on_mini">Floating button</string>
+  <string name="set_screen_on_keep">Keep screen on</string>
+  <string name="set_screen_on_timeout">Idle timeout (seconds)</string>
+  <string name="set_screen_on_timeout_hint">Lock screen after idle</string>
   <string name="set_backup_title">Device List</string>
   <string name="set_backup_export_file">Export list to file</string>
   <string name="set_backup_import_file">Import list from file</string>
@@ -80,6 +87,12 @@
   <string name="set_about_website">Homepage</string>
   <string name="set_about_privacy">Privacy Policy</string>
   <string name="set_about_version">Version: </string>
+  <string name="update_checking">Checking for updates…</string>
+  <string name="update_latest">Already up to date</string>
+  <string name="update_fail">Failed to check for updates, please try again later</string>
+  <string name="update_found_title">New version available</string>
+  <string name="update_found_message">Current: %1$s\nLatest: %2$s\n\nDownload now?</string>
+  <string name="update_download">Download</string>
 
   <!-- 查看IP地址页面 -->
   <string name="ip_ipv4">IPv4(Touch to copy)</string>

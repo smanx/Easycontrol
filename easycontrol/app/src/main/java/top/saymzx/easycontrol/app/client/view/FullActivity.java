@@ -168,10 +168,21 @@ public class FullActivity extends Activity implements SensorEventListener {
     AppData.sensorManager.registerListener(this, AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
     // 悬浮按钮空闲自动淡化计时
     wakeMore();
+    // 本机屏幕常亮策略（全屏模式）
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+    if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
+    return super.dispatchTouchEvent(event);
   }
 
   @Override
   protected void onPause() {
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     AppData.sensorManager.unregisterListener(this);
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());

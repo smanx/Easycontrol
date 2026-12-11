@@ -129,6 +129,31 @@
           android:orientation="vertical" />
       </LinearLayout>
 
+      <!-- 本机屏幕常亮 -->
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="15dp"
+        android:background="@drawable/background_cron"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginBottom="4dp"
+          android:text="@string/set_screen_on_title"
+          android:textColor="@color/onColor3"
+          android:textSize="@dimen/smallSmallFont"
+          android:textStyle="bold" />
+
+        <LinearLayout
+          android:id="@+id/set_screen_on"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical" />
+      </LinearLayout>
+
       <!-- 关于 -->
       <LinearLayout
         android:layout_width="match_parent"

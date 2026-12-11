@@ -159,6 +159,22 @@
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:orientation="vertical" />
+
+        <TextView
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="14dp"
+          android:layout_marginBottom="4dp"
+          android:text="@string/set_screen_on_title"
+          android:textColor="@color/onColor3"
+          android:textSize="@dimen/smallSmallFont"
+          android:textStyle="bold" />
+
+        <LinearLayout
+          android:id="@+id/set_screen_on"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical" />
       </LinearLayout>
     </ScrollView>
   </LinearLayout>

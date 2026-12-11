@@ -29,6 +29,27 @@ public final class Setting {
     editor.commit();
   }
 
+  // ===== 本机屏幕常亮策略：三种投屏视图各自配置（0=全屏 1=悬浮小窗 2=悬浮按钮）=====
+  // 是否常亮：true=一直亮；false=无操作超过超时时间后允许系统锁屏
+  public boolean getScreenOn(int mode) {
+    return sharedPreferences.getBoolean("screenOn_" + mode, true);
+  }
+
+  public void setScreenOn(int mode, boolean value) {
+    editor.putBoolean("screenOn_" + mode, value);
+    editor.commit();
+  }
+
+  // 无操作超时时间（秒）：到时后允许锁屏，默认 300 秒
+  public int getScreenOnTimeout(int mode) {
+    return sharedPreferences.getInt("screenOnTimeout_" + mode, 300);
+  }
+
+  public void setScreenOnTimeout(int mode, int value) {
+    editor.putInt("screenOnTimeout_" + mode, value);
+    editor.commit();
+  }
+
   // ===== 性能信息 HUD：开关、横竖样式、拖动位置 =====
   public boolean getPerfHudEnabled() {
     return sharedPreferences.getBoolean("perfHudEnabled", true);

@@ -7,6 +7,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.text.TextWatcher;
+import android.text.Editable;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -79,16 +82,125 @@ public class SetActivity extends Activity {
     addRow(activitySetBinding.setHud, R.drawable.bars,
       R.color.color7, R.color.onColor7, getString(R.string.set_perf_hud_items), null, null,
       v -> showHudItemsDialog());
+    // 本机屏幕常亮：三种投屏视图各自配置
+    drawScreenOnSettings();
     // 关于
     addRow(activitySetBinding.setAbout, R.drawable.dir_floder,
       R.color.color2, R.color.onColor2, getString(R.string.set_about_website), null, null,
-      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol"));
-    addRow(activitySetBinding.setAbout, R.drawable.o,
-      R.color.color4, R.color.onColor4, getString(R.string.set_about_privacy), null, null,
-      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/blob/master/PRIVACY.md"));
+      v -> PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol"));
     addRow(activitySetBinding.setAbout, R.drawable.refresh,
       R.color.color6, R.color.onColor6, getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, null,
-      v -> PublicTools.startUrl(this, "https://gitee.com/mingzhixianweb/easycontrol/releases/latest"));
+      v -> checkForUpdate());
+  }
+
+  // 检查更新：后台请求 GitHub Releases Latest，发现新版本弹框让用户选择下载或取消
+  private void checkForUpdate() {
+    Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
+    new Thread(() -> {
+      String latest = null;
+      try {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
+          "https://api.github.com/repos/smanx/Easycontrol/releases/latest").openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(10000);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("User-Agent", "Easycontrol");
+        int code = conn.getResponseCode();
+        if (code == 200) {
+          java.io.InputStream is = conn.getInputStream();
+          java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+          byte[] buf = new byte[4096];
+          int n;
+          while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+          is.close();
+          String json = new String(bos.toByteArray(), "UTF-8");
+          // 轻量解析 tag_name（无需 Gson）：找 "tag_name": "..." 的值
+          int idx = json.indexOf("\"tag_name\"");
+          if (idx >= 0) {
+            int colon = json.indexOf(':', idx + "\"tag_name\"".length());
+            if (colon >= 0) {
+              int q1 = json.indexOf('"', colon + 1);
+              if (q1 >= 0) {
+                int q2 = json.indexOf('"', q1 + 1);
+                if (q2 > q1) latest = json.substring(q1 + 1, q2);
+              }
+            }
+          }
+        }
+        conn.disconnect();
+      } catch (Exception ignored) {
+      }
+      final String latestTag = latest;
+      runOnUiThread(() -> {
+        if (latestTag == null) {
+          Toast.makeText(this, R.string.update_fail, Toast.LENGTH_SHORT).show();
+          return;
+        }
+        String newest = latestTag.startsWith("v") ? latestTag.substring(1) : latestTag;
+        String current = BuildConfig.VERSION_NAME;
+        if (newest.equals(current)) {
+          Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show();
+          return;
+        }
+        new AlertDialog.Builder(this)
+          .setTitle(R.string.update_found_title)
+          .setMessage(getString(R.string.update_found_message, current, newest))
+          .setPositiveButton(R.string.update_download, (d, w) ->
+            PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol/releases/latest"))
+          .setNegativeButton(android.R.string.cancel, null)
+          .show();
+      });
+    }, "check-update").start();
+  }
+
+  // 本机屏幕常亮：三种模式各自一个"保持常亮"开关 + 超时输入行
+  private void drawScreenOnSettings() {
+    int[] modes = {0, 1, 2};
+    int[] titles = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
+    int[] icons = {R.drawable.expand, R.drawable.window_restore, R.drawable.o};
+    int[] bgs = {R.color.color1, R.color.color5, R.color.color7};
+    int[] ons = {R.color.onColor1, R.color.onColor5, R.color.onColor7};
+    for (int i = 0; i < modes.length; i++) {
+      final int mode = modes[i];
+      Switch sw = new Switch(this);
+      sw.setChecked(AppData.setting.getScreenOn(mode));
+      sw.setThumbTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
+      sw.setTrackTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
+      addRow(activitySetBinding.setScreenOn, icons[i], bgs[i], ons[i],
+        getString(titles[i]), getString(R.string.set_screen_on_keep), sw, v -> sw.setChecked(!sw.isChecked()));
+
+      // 超时输入行（关闭常亮时才有意义）
+      EditText et = new EditText(this);
+      et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+      et.setText(String.valueOf(AppData.setting.getScreenOnTimeout(mode)));
+      et.setTextColor(getResources().getColor(R.color.onCardBackground));
+      et.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+      et.setSingleLine(true);
+      int pad = PublicTools.dp2px(6f);
+      et.setPadding(pad, pad, pad, pad);
+      et.setLayoutParams(new android.view.ViewGroup.LayoutParams(PublicTools.dp2px(90f),
+        android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+      et.addTextChangedListener(new TextWatcher() {
+        public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+        public void afterTextChanged(Editable s) {}
+        public void onTextChanged(CharSequence s, int a, int b, int c) {
+          try {
+            int v = Integer.parseInt(s.toString());
+            if (v >= 10) AppData.setting.setScreenOnTimeout(mode, v);
+          } catch (Exception ignored) {
+          }
+        }
+      });
+      View timeoutRow = addRow(activitySetBinding.setScreenOn, icons[i], bgs[i], ons[i],
+        getString(R.string.set_screen_on_timeout), getString(R.string.set_screen_on_timeout_hint), et, v -> et.requestFocus());
+      // 互斥：开启"保持常亮"时隐藏超时行，关闭时显示
+      timeoutRow.setVisibility(AppData.setting.getScreenOn(mode) ? View.GONE : View.VISIBLE);
+      sw.setOnCheckedChangeListener((b, v) -> {
+        AppData.setting.setScreenOn(mode, v);
+        timeoutRow.setVisibility(v ? View.GONE : View.VISIBLE);
+      });
+    }
   }
 
   // 通用设置行：左侧图标 + 标题/说明 + 右侧控件；点击整行触发
