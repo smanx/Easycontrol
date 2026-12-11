@@ -101,10 +101,12 @@ public class MiniView {
     AtomicInteger yy = new AtomicInteger();
     AtomicInteger oldYy = new AtomicInteger();
     miniView.getRoot().setOnTouchListener((v, event) -> {
-      if (event.getAction() == MotionEvent.ACTION_DOWN) {
+      if (event.getAction() == MotionEvent.ACTION_DOWN)
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
-        // 点击本悬浮按钮即置顶
-        SmallView.bringOverlayToFront(miniView.getRoot(), miniViewParams);
+      // 置顶延迟到手势结束后：ACTION_DOWN 时重建窗口会破坏 InputDispatcher 的 touch target，
+      // 导致本次触摸透传到下层投屏窗口。
+      if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+        miniView.getRoot().post(() -> SmallView.bringOverlayToFront(miniView.getRoot(), miniViewParams));
       }
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_OUTSIDE:

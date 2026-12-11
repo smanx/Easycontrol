@@ -116,9 +116,9 @@ public class SmallView extends ViewOutlineProvider {
       smallView.buttonSwitch.setVisibility(View.GONE);
       smallView.textureViewLayout.setPadding(0, PublicTools.dp2px(25f), 0, 0);
     }
-    // "切换应用到单应用投屏"按钮只在镜像投屏时显示
+    // "切换应用到单应用投屏"按钮：镜像/空扩展屏显示，单应用投屏隐藏
     smallView.buttonApp.setVisibility(
-      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
+      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
     // 自定义分辨率(2:1)
     if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
     // 显示
@@ -162,10 +162,13 @@ public class SmallView extends ViewOutlineProvider {
   @SuppressLint("ClickableViewAccessibility")
   private void setFloatVideoListener() {
     smallView.getRoot().setOnTouchHandle(event -> {
-      if (event.getAction() == MotionEvent.ACTION_DOWN) {
+      if (event.getAction() == MotionEvent.ACTION_DOWN)
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
-        // 点击本窗口即置顶：让被操控的窗口显示在最上层
-        bringOverlayToFront(smallView.getRoot(), smallViewParams);
+      // 置顶必须在手势结束后做：若在 ACTION_DOWN 里 removeView+addView，会销毁并重建窗口的
+      // InputChannel，InputDispatcher 会把已建立的 touch target 重定向到下层窗口，导致本次触摸
+      // "透传"到另一个投屏窗口。故延迟到 ACTION_UP 且 post 到下一消息循环，确保手势完全结束。
+      if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+        smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams));
       }
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
         if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
