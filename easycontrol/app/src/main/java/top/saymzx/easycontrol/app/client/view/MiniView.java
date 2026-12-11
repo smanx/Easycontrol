@@ -52,7 +52,10 @@ public class MiniView {
     miniViewParams.y = device.miniY;
     // 显示
     ViewTools.viewAnim(miniView.getRoot(), true, PublicTools.dp2px(-40f), 0, (isStart -> {
-      if (isStart) AppData.windowManager.addView(miniView.getRoot(), miniViewParams);
+      if (isStart) {
+        AppData.windowManager.addView(miniView.getRoot(), miniViewParams);
+        SmallView.setTopOverlay(miniView.getRoot());
+      }
     }));
     // 本机屏幕常亮策略（悬浮按钮模式）
     top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
@@ -72,6 +75,7 @@ public class MiniView {
       if (timeoutListenerThread != null) timeoutListenerThread.interrupt();
     } catch (Exception ignored) {
     }
+    SmallView.clearTopOverlay(miniView.getRoot());
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
 
@@ -97,8 +101,11 @@ public class MiniView {
     AtomicInteger yy = new AtomicInteger();
     AtomicInteger oldYy = new AtomicInteger();
     miniView.getRoot().setOnTouchListener((v, event) -> {
-      if (event.getAction() == MotionEvent.ACTION_DOWN)
+      if (event.getAction() == MotionEvent.ACTION_DOWN) {
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
+        // 点击本悬浮按钮即置顶
+        SmallView.bringOverlayToFront(miniView.getRoot(), miniViewParams);
+      }
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_OUTSIDE:
           lastTouchTIme = System.currentTimeMillis();

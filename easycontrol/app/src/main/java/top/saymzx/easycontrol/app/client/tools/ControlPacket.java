@@ -100,4 +100,9 @@ public final class ControlPacket {
     return byteBuffer;
   }
 
+  // 电源键按下+抬起（toggle：亮屏锁屏 / 灭屏唤醒），type=10 由 writeToMain 翻译成 scrcpy KEYCODE_POWER
+  public static ByteBuffer createPowerKeyEvent() {
+    return ByteBuffer.wrap(new byte[]{10});
+  }
+
 }

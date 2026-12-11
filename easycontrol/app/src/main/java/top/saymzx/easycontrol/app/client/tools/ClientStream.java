@@ -70,7 +70,10 @@ public class ClientStream {
       try {
         adb = AdbTools.connectADB(device);
         // ========== scrcpy 后端 ==========
-        scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride);
+        // 每个投屏实例唯一 scid，使同一被控端可同时建立多个独立数据流
+        int scid = device.uuid.hashCode() & 0x7fffffff;
+        if (scid == 0) scid = 1;
+        scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride, scid);
         handle.run(true);
       } catch (Exception e) {
         // 虚拟屏模式失败时只弹友好提示（由 Client 回调），不叠加原始异常
@@ -202,6 +205,12 @@ public class ClientStream {
         // 旧版 CREATE_LIGHT_EVENT：关背光发 STATE_UNKNOWN(0)、亮屏发 STATE_ON(2)。
         // 映射到 scrcpy：0/1 → 熄屏(false)，2 → 亮屏(true)。
         scrcpyStream.writeControl(ScrcpyProtocol.setDisplayPower(mode == 2));
+        break;
+      }
+      case 10: { // 电源键 toggle：注入 KEYCODE_POWER 按下+抬起（亮屏锁屏 / 灭屏唤醒）
+        int powerKey = android.view.KeyEvent.KEYCODE_POWER;
+        scrcpyStream.writeControl(ScrcpyProtocol.injectKeycode(android.view.KeyEvent.ACTION_DOWN, powerKey, 0, 0));
+        scrcpyStream.writeControl(ScrcpyProtocol.injectKeycode(android.view.KeyEvent.ACTION_UP, powerKey, 0, 0));
         break;
       }
       case 5: // 按比例改分辨率：scrcpy 无对应命令

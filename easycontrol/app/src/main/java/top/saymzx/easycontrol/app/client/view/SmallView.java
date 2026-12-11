@@ -56,6 +56,35 @@ public class SmallView extends ViewOutlineProvider {
   private static final int LayoutParamsFlagFocus = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
   private static final int LayoutParamsFlagNoFocus = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
 
+  // 当前置顶的投屏悬浮窗（SmallView/MiniView 共用）。同 type 的 overlay 窗口 Z 序由 addView 顺序决定，
+  // updateViewLayout 不重排层级，唯一可靠的置顶方式是 removeView + addView 重新追加到窗口链表末尾。
+  private static java.lang.ref.WeakReference<View> topOverlay = new java.lang.ref.WeakReference<>(null);
+
+  // 把某个投屏悬浮窗置顶：仅当它不是当前顶层窗口时，先移除再重新添加（复用同一 root 与 params）。
+  public static void bringOverlayToFront(View root, WindowManager.LayoutParams params) {
+    if (root == null || params == null) return;
+    if (topOverlay.get() == root) return; // 已在顶层，避免无谓的 detach/attach
+    try {
+      AppData.windowManager.removeView(root);
+    } catch (Exception ignored) {
+    }
+    try {
+      AppData.windowManager.addView(root, params);
+      topOverlay = new java.lang.ref.WeakReference<>(root);
+    } catch (Exception ignored) {
+    }
+  }
+
+  // 窗口被移除时，若它是当前顶层窗口则清空记录
+  static void clearTopOverlay(View root) {
+    if (topOverlay.get() == root) topOverlay = new java.lang.ref.WeakReference<>(null);
+  }
+
+  // MiniView 显示时登记为顶层窗口（小窗/悬浮按钮共用同一层级记录）
+  public static void setTopOverlay(View root) {
+    topOverlay = new java.lang.ref.WeakReference<>(root);
+  }
+
   public SmallView(String uuid) {
     device = Client.getDevice(uuid);
     clientController = Client.getClientController(uuid);
@@ -85,13 +114,16 @@ public class SmallView extends ViewOutlineProvider {
     if (!Objects.equals(device.startApp, "")) {
       smallView.buttonHome.setVisibility(View.GONE);
       smallView.buttonSwitch.setVisibility(View.GONE);
-      smallView.buttonApp.setVisibility(View.GONE);
       smallView.textureViewLayout.setPadding(0, PublicTools.dp2px(25f), 0, 0);
     }
+    // "切换应用到单应用投屏"按钮只在镜像投屏时显示
+    smallView.buttonApp.setVisibility(
+      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
     // 自定义分辨率(2:1)
     if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
     // 显示
     AppData.windowManager.addView(smallView.getRoot(), smallViewParams);
+    topOverlay = new java.lang.ref.WeakReference<>(smallView.getRoot()); // 新显示的窗口即顶层
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
     // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
     if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
@@ -121,6 +153,7 @@ public class SmallView extends ViewOutlineProvider {
       AppData.windowManager.removeView(smallView.getRoot());
     } catch (Exception ignored) {
     }
+    clearTopOverlay(smallView.getRoot());
     isShow = false;
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
@@ -129,8 +162,11 @@ public class SmallView extends ViewOutlineProvider {
   @SuppressLint("ClickableViewAccessibility")
   private void setFloatVideoListener() {
     smallView.getRoot().setOnTouchHandle(event -> {
-      if (event.getAction() == MotionEvent.ACTION_DOWN)
+      if (event.getAction() == MotionEvent.ACTION_DOWN) {
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
+        // 点击本窗口即置顶：让被操控的窗口显示在最上层
+        bringOverlayToFront(smallView.getRoot(), smallViewParams);
+      }
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
         if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
         else if (smallViewParams.flags != LayoutParamsFlagNoFocus) {

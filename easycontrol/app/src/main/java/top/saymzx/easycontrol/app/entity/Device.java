@@ -54,11 +54,18 @@ public class Device {
   public int castMode = CastMode.MIRROR;
   // 临时投屏配置：由投屏方式选择临时 clone 出来，close 时不写回设备默认配置
   public boolean ephemeral = false;
+  // 设备身份 id：同一设备可有多个投屏实例，每个实例 uuid 不同，但 originUuid 相同（不写数据库）
+  public String originUuid = null;
 
   public Device(String uuid, int type) {
     this.uuid = uuid;
     this.type = type;
     this.name = uuid;
+  }
+
+  // 设备身份 id：clone 出来的实例返回原始设备 uuid，否则返回自身 uuid
+  public String getOriginUuid() {
+    return originUuid == null ? uuid : originUuid;
   }
 
   public boolean isNetworkDevice() {
@@ -115,6 +122,7 @@ public class Device {
     newDevice.sortOrder = sortOrder;
     newDevice.castMode = castMode;
     newDevice.ephemeral = ephemeral;
+    newDevice.originUuid = getOriginUuid();
     return newDevice;
   }
 }

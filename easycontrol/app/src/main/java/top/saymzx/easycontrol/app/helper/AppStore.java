@@ -115,6 +115,34 @@ public final class AppStore {
     }
   }
 
+  // 把 APP 独立配置覆盖到目标设备（投屏相关的连接参数），供投屏入口统一复用
+  public static void applyConfig(Device target, Device cfg) {
+    if (cfg == null) return;
+    target.maxFps = cfg.maxFps;
+    target.maxVideoBit = cfg.maxVideoBit;
+    target.maxSize = cfg.maxSize;
+    target.useH265 = cfg.useH265;
+    target.ppi = cfg.ppi;
+    target.customResolutionOnConnect = cfg.customResolutionOnConnect;
+    target.customResolutionWidth = cfg.customResolutionWidth;
+    target.customResolutionHeight = cfg.customResolutionHeight;
+    target.isAudio = cfg.isAudio;
+    target.listenClip = cfg.listenClip;
+    target.wakeOnConnect = cfg.wakeOnConnect;
+    target.lightOffOnConnect = cfg.lightOffOnConnect;
+    target.showNavBarOnConnect = cfg.showNavBarOnConnect;
+    target.changeToFullOnConnect = cfg.changeToFullOnConnect;
+    target.keepWakeOnRunning = cfg.keepWakeOnRunning;
+    target.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
+    target.smallToMiniOnRunning = cfg.smallToMiniOnRunning;
+    target.fullToMiniOnRunning = cfg.fullToMiniOnRunning;
+    target.miniTimeoutOnRunning = cfg.miniTimeoutOnRunning;
+    target.lockOnClose = cfg.lockOnClose;
+    target.screenOffOnClose = cfg.screenOffOnClose;
+    target.lightOnClose = cfg.lightOnClose;
+    target.reconnectOnClose = cfg.reconnectOnClose;
+  }
+
   public static void removeConfig(String uuid, String pkg) {
     sp().edit().remove(cfgKey(uuid, pkg)).apply();
   }

@@ -68,7 +68,7 @@ public class Client {
 
   private void doConnect(Device device, Integer maxSizeOverride, android.app.Activity loadingHost,
                          Pair<ItemLoadingBinding, Dialog> reusedLoading) {
-    if (allClient.containsKey(device.uuid)) return;
+    // 允许同一设备多个实例：不再按 uuid 阻断
     this.device = device;
     // loading 依附发起投屏的界面，确保可见；未指定时用 mainActivity（自启动等入口）
     android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
@@ -131,36 +131,10 @@ public class Client {
     startDevice(device, callback, host, false);
   }
 
-  // forceRebuild=true：忽略已有连接，用 device 的配置强制重建（配置不同时“使用新配置”走这里）
+  // 每次调用都新建一个独立投屏实例；同一设备可同时存在多个实例，互不覆盖。
+  // forceRebuild 参数保留兼容（配置冲突弹框“使用新配置”走这里），但语义已变为“新建实例”。
   public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host, boolean forceRebuild) {
     if (device == null) return;
-    Client client = allClient.get(device.uuid);
-    if (forceRebuild) {
-      if (client != null && !client.isClosed) client.close(null);
-      preCheckQuality(device, callback, host);
-      return;
-    }
-    if (client != null && client.clientController != null && !client.isClosed) {
-      final int MIRROR = top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
-      // 空扩展屏(EXTEND)与单应用(APP)共用同一个虚拟屏，归为“扩展屏”一类
-      boolean targetExtended = device.castMode != MIRROR;
-      boolean curExtended = client.currentCastMode != MIRROR;
-      if (targetExtended == curExtended) {
-        // 同一类投屏：不重建数据流、不重建悬浮窗（避免 Surface 失效），投屏画面本就在 CastActivity 之后显示
-        if (targetExtended) {
-          // 扩展屏→扩展屏：同一虚拟屏上无缝切换 APP（A→B→空→A），数据流不断
-          client.currentCastMode = device.castMode;
-          switchApp(device.uuid, device.startApp);
-        }
-        // 镜像→镜像：不做任何新连接、不出现任何内容
-        if (callback != null) callback.run(true);
-      } else {
-        // 镜像↔扩展：必须重建数据流（new_display 是启动参数，运行时不可变）
-        client.close(null);
-        preCheckQuality(device, callback, host);
-      }
-      return;
-    }
     // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
     // 只在镜像投屏（startApp 为空）判断；单应用投屏尺寸由自定义分辨率控制，不参与。
     preCheckQuality(device, callback, host);
@@ -297,10 +271,17 @@ public class Client {
     });
   }
 
-  // 设备是否正在投屏（列表标识用）
+  // 按设备身份找任意一个活跃实例（多实例时取第一个）
+  private static Client findByOriginUuid(String uuid) {
+    for (Client c : allClient.values()) {
+      if (!c.isClosed && c.device != null && uuid.equals(c.device.getOriginUuid())) return c;
+    }
+    return null;
+  }
+
+  // 设备是否正在投屏（列表标识用）：按设备身份判断，多实例任一活跃即算投屏中
   public static boolean isCasting(String uuid) {
-    Client client = allClient.get(uuid);
-    return client != null && !client.isClosed;
+    return findByOriginUuid(uuid) != null;
   }
 
   // 当前连接实际生效的配置快照（首次投屏时的配置；无缝切换不更新，符合“上一个应用配置”语义）

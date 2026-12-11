@@ -19,10 +19,12 @@ import java.nio.ByteBuffer;
 public class ScrcpyStream {
   private static final String SERVER_VERSION = "5.0.1";
   private static final String SERVER_NAME = "scrcpy_server";
-  // scid=-1 时 socket 名固定为 "scrcpy"
-  private static final String SOCKET_NAME = "scrcpy";
+  // 每个实例唯一 scid：同一被控端多实例需不同 socket 名，避免冲突
+  private final int scid;
+  private final String socketName;
 
   private final Adb adb;
+  private final boolean ownAdb; // adb 是否为本实例独占（独立 newAdb），close 时才可安全关闭
   // 控制通道走独立 ADB 连接：与 video/audio 的大流量物理隔离，降低操控延迟
   private final Adb controlAdb;
   private final BufferStream serverShell;
@@ -39,14 +41,25 @@ public class ScrcpyStream {
   public final String startAppPackage;
 
   public ScrcpyStream(Device device, boolean withAudio) throws Exception {
-    this(device, withAudio, null);
+    this(device, withAudio, null, -1);
   }
 
   // maxSizeOverride：由 Client 层连接前预检 + 用户弹框决定后的有效 max_size；
-  // null 表示按 device 原配置（向后兼容）。
-  public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride) throws Exception {
-    adb = AdbTools.connectADB(device);
-    // 控制通道独立连接：失败则回退到共享 adb，保证功能可用（只是没有分离收益）
+  // scid：实例唯一 id（-1 表示传统单实例 socket 名 "scrcpy"）
+  public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride, int scid) throws Exception {
+    this.scid = scid;
+    // scrcpy 规则：scid<=0 → "scrcpy"；否则 socket 名为 "scrcpy_%08x"（8 位十六进制）
+    this.socketName = scid <= 0 ? "scrcpy" : String.format(java.util.Locale.ROOT, "scrcpy_%08x", scid);
+    // 每个投屏实例使用独立 ADB 连接（不进共享缓存）：多实例时关闭其中一个不能影响其他实例。
+    // 若用 connectADB 的共享连接，关一个实例的 serverShell/stream 会让其他实例的流一并被判定断开。
+    Adb tmpAdb = null;
+    try {
+      tmpAdb = AdbTools.newAdb(device);
+    } catch (Exception ignored) {
+    }
+    ownAdb = tmpAdb != null;
+    adb = tmpAdb == null ? AdbTools.connectADB(device) : tmpAdb;
+    // 控制通道独立连接：失败则回退到实例 adb，保证功能可用（只是没有分离收益）
     Adb tmpControl = null;
     try {
       tmpControl = AdbTools.newAdb(device);
@@ -85,7 +98,7 @@ public class ScrcpyStream {
     StringBuilder cmd = new StringBuilder();
     cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
        .append(SERVER_VERSION).append(" ")
-       .append("scid=-1 ")
+       .append("scid=").append(scid <= 0 ? "-1" : String.format(java.util.Locale.ROOT, "%08x", scid)).append(" ")
        .append("tunnel_forward=true ")
        .append("video=true ")
        .append("audio=").append(withAudio).append(" ")
@@ -197,7 +210,7 @@ public class ScrcpyStream {
     Exception last = null;
     for (int i = 0; i < 40; i++) {
       try {
-        BufferStream stream = useAdb.localSocketForward(SOCKET_NAME, highWater);
+        BufferStream stream = useAdb.localSocketForward(socketName, highWater);
         if (stream != null && !stream.isClosed()) return stream;
       } catch (Exception e) {
         last = e;
@@ -231,6 +244,8 @@ public class ScrcpyStream {
     if (controlStream != null) controlStream.close();
     if (serverShell != null) serverShell.close();
     // 独立的控制连接用完后关闭（共享的 adb 由缓存统一管理，不在这里关）
+    // 实例独立 ADB 连接，关闭实例时一并释放，避免泄漏（共享缓存连接由 AdbTools 统一管理，不在这里关）
     if (controlAdb != null && controlAdb != adb) controlAdb.close();
+    if (ownAdb && adb != null) adb.close();
   }
 }

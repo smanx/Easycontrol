@@ -151,8 +151,10 @@ public class FullActivity extends Activity implements SensorEventListener {
     if (!Objects.equals(device.startApp, "")) {
       activityFullBinding.buttonHome.setVisibility(View.GONE);
       activityFullBinding.buttonSwitch.setVisibility(View.GONE);
-      activityFullBinding.buttonApp.setVisibility(View.GONE);
     }
+    // "切换应用到单应用投屏"按钮只在镜像投屏时显示（单应用/空扩展屏不需要）
+    activityFullBinding.buttonApp.setVisibility(
+      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
     // 按键监听
     setButtonListener();
     restoreMorePos(); // 恢复悬浮按钮上次位置

@@ -215,55 +215,19 @@ public class CastActivity extends Activity {
 
   /** 组装本次投屏的临时设备配置并投屏 */
   private void startCast(int mode, String pkg, String appName) {
-    Device d = device.clone(device.uuid);
+    // 每次投屏都创建一个独立实例（随机 uuid），同一设备可同时存在多个投屏，互不覆盖
+    Device d = device.clone(String.valueOf(java.util.UUID.randomUUID()));
     d.ephemeral = true;
     d.castMode = mode;
     if (mode == CastMode.APP && pkg != null) {
       d.startApp = pkg;
       // 套用 APP 独立配置（完整覆盖设备默认配置）
-      Device cfg = AppStore.getConfig(device.uuid, pkg);
-      if (cfg != null) {
-        d.maxFps = cfg.maxFps;
-        d.maxVideoBit = cfg.maxVideoBit;
-        d.maxSize = cfg.maxSize;
-        d.useH265 = cfg.useH265;
-        d.ppi = cfg.ppi;
-        d.customResolutionOnConnect = cfg.customResolutionOnConnect;
-        d.customResolutionWidth = cfg.customResolutionWidth;
-        d.customResolutionHeight = cfg.customResolutionHeight;
-        d.isAudio = cfg.isAudio;
-        d.listenClip = cfg.listenClip;
-        d.wakeOnConnect = cfg.wakeOnConnect;
-        d.lightOffOnConnect = cfg.lightOffOnConnect;
-        d.showNavBarOnConnect = cfg.showNavBarOnConnect;
-        d.changeToFullOnConnect = cfg.changeToFullOnConnect;
-        d.keepWakeOnRunning = cfg.keepWakeOnRunning;
-        d.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
-        d.smallToMiniOnRunning = cfg.smallToMiniOnRunning;
-        d.fullToMiniOnRunning = cfg.fullToMiniOnRunning;
-        d.miniTimeoutOnRunning = cfg.miniTimeoutOnRunning;
-        d.lockOnClose = cfg.lockOnClose;
-        d.screenOffOnClose = cfg.screenOffOnClose;
-        d.lightOnClose = cfg.lightOnClose;
-        d.reconnectOnClose = cfg.reconnectOnClose;
-      }
+      AppStore.applyConfig(d, AppStore.getConfig(device.uuid, pkg));
       AppStore.addRecent(device.uuid, pkg, appName == null ? pkg : appName);
     } else {
       d.startApp = "";
     }
-    // 扩展屏→扩展屏：比较当前生效配置与目标 APP 配置
-    if (Client.isCasting(d.uuid) && mode != CastMode.MIRROR
-        && Client.getCastMode(d.uuid) != CastMode.MIRROR) {
-      if (Client.isSameStreamConfig(d.uuid, d)) {
-        // 配置相同：无感切换（不区分 A→B / B→A，只看即将用的配置与当前生效配置是否一致）
-        Client.startDevice(d, null, this);
-      } else {
-        // 配置不同：弹三选一
-        showConfigConflictDialog(d);
-      }
-      return;
-    }
-    // 投屏成功或失败都保留选择界面，不自动返回列表；方便继续切换投屏方式/APP（无缝切换）
+    // 每次都新建独立投屏实例，不复用/覆盖已有实例
     Client.startDevice(d, null, this);
   }
 

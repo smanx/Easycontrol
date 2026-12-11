@@ -128,7 +128,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
           changeToApp();
           break;
         case "buttonPower":
-          clientStream.writeToMain(ControlPacket.createPowerEvent(-1));
+          clientStream.writeToMain(ControlPacket.createPowerKeyEvent());
           break;
         case "buttonWake":
           clientStream.writeToMain(ControlPacket.createPowerEvent(1));
@@ -138,7 +138,6 @@ public class ClientController implements TextureView.SurfaceTextureListener {
           break;
         case "buttonLight":
           clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_ON));
-          clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_OFF));
           break;
         case "buttonLightOff":
           clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_UNKNOWN));
@@ -314,9 +313,15 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     Matcher matcher = Pattern.compile(" ([a-zA-Z0-9.]+)/").matcher(output);
     // 进行匹配
     if (matcher.find()) {
+      String pkg = matcher.group(1);
       Device tempDevice = device.clone(String.valueOf(UUID.randomUUID()));
       tempDevice.name = "----";
-      tempDevice.startApp = matcher.group(1);
+      tempDevice.ephemeral = true;
+      tempDevice.castMode = top.saymzx.easycontrol.app.entity.CastMode.APP;
+      tempDevice.startApp = pkg;
+      // 该 APP 有独立配置就用它，否则沿用当前设备配置（clone 已经是设备配置）
+      top.saymzx.easycontrol.app.helper.AppStore.applyConfig(tempDevice,
+        top.saymzx.easycontrol.app.helper.AppStore.getConfig(device.getOriginUuid(), pkg));
       // 为了错开界面
       tempDevice.smallX += 200;
       tempDevice.smallY += 200;
