@@ -235,6 +235,7 @@
   <string name="toast_install_apk_success">安装成功</string>
   <string name="toast_install_apk_fail">安装失败</string>
   <string name="toast_install_local_fail">无法发起本机安装</string>
+  <string name="toast_install_local_started">已打开系统安装界面，请确认安装</string>
   <string name="toast_export_apk_success">导出成功</string>
   <string name="toast_export_apk_fail">导出失败</string>
   <string name="toast_no_file_picker">未找到文件管理器</string>

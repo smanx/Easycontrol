@@ -238,9 +238,13 @@ public class CastActivity extends Activity {
       .show();
   }
 
-  // 导出 APK 到本地目录：先选目录，再从被控端拉取 APK 写入该目录
+  // 导出 APK 到本地：用系统"另存为"(ACTION_CREATE_DOCUMENT)，直接得到可写 Uri，
+  // 避免"选目录 + createDocument"在部分 DocumentsProvider 上失败。
   private void exportApk(String pkg) {
-    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("application/vnd.android.package-archive");
+    intent.putExtra(Intent.EXTRA_TITLE, pkg + ".apk"); // 纯包名，避免特殊字符导致创建失败
     try {
       pendingExportPkg = pkg;
       startActivityForResult(intent, REQUEST_EXPORT_APK);
@@ -280,7 +284,12 @@ public class CastActivity extends Activity {
       intent.setDataAndType(uri, "application/vnd.android.package-archive");
       intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      if (intent.resolveActivity(getPackageManager()) == null) {
+        Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
+        return;
+      }
       startActivity(intent);
+      Toast.makeText(this, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
     } catch (Exception e) {
       Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
     }
@@ -345,15 +354,9 @@ public class CastActivity extends Activity {
     String pkg = pendingExportPkg;
     pendingExportPkg = null;
     if (pkg == null) return;
-    android.net.Uri treeUri = data.getData();
-    String displayName = labelOf(pkg) + "_" + pkg + ".apk";
+    // ACTION_CREATE_DOCUMENT 直接返回用户选定位置的可写 Uri，无需 createDocument
+    android.net.Uri docUri = data.getData();
     try {
-      android.net.Uri docUri = android.provider.DocumentsContract.createDocument(getContentResolver(), treeUri,
-        "application/vnd.android.package-archive", displayName);
-      if (docUri == null) {
-        Toast.makeText(this, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
-        return;
-      }
       final Dialog loading = ViewTools.createLoading(this).second;
       loading.show();
       AdbTools.pullApk(device, pkg, getContentResolver().openOutputStream(docUri), ok -> {

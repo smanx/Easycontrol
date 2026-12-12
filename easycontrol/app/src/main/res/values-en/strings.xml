@@ -234,6 +234,7 @@
   <string name="toast_install_apk_success">Installed successfully</string>
   <string name="toast_install_apk_fail">Installation failed</string>
   <string name="toast_install_local_fail">Cannot start local installation</string>
+  <string name="toast_install_local_started">System install screen opened, please confirm</string>
   <string name="toast_export_apk_success">Exported successfully</string>
   <string name="toast_export_apk_fail">Export failed</string>
   <string name="toast_no_file_picker">No file manager found</string>
