@@ -332,10 +332,12 @@ public class FullActivity extends Activity implements SensorEventListener {
   // 快速切换应用：收藏 + 最近运行（本地即时数据），选中后无缝切换（数据流不断）
   private void showSwitchAppDialog() {
     java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
-    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(device.uuid))
+    // 收藏/最近数据按真实设备 uuid 存储；device.uuid 是多实例随机 uuid，须用 originUuid
+    String originUuid = device.getOriginUuid();
+    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(originUuid))
       apps.put(pkg, pkg);
     for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r :
-      top.saymzx.easycontrol.app.helper.AppStore.getRecents(device.uuid))
+      top.saymzx.easycontrol.app.helper.AppStore.getRecents(originUuid))
       apps.put(r.pkg, r.name == null || r.name.isEmpty() ? r.pkg : r.name);
     if (apps.isEmpty()) {
       Toast.makeText(this, R.string.no_quick_app, Toast.LENGTH_SHORT).show();
@@ -346,8 +348,8 @@ public class FullActivity extends Activity implements SensorEventListener {
     new android.app.AlertDialog.Builder(this)
       .setTitle(R.string.switch_app_title)
       .setItems(names, (d, which) -> {
-        Client.switchApp(device.uuid, pkgs[which]);
-        top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.uuid, pkgs[which], names[which]);
+        Client.switchApp(device.uuid, pkgs[which]); // 切换当前实例，用实例 uuid
+        top.saymzx.easycontrol.app.helper.AppStore.addRecent(originUuid, pkgs[which], names[which]);
       })
       .setNegativeButton(android.R.string.cancel, null)
       .show();
