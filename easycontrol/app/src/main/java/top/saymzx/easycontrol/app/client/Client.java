@@ -387,17 +387,27 @@ public class Client {
     // 运行断开时操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
     // 之前通过 handleAction 异步 post 到 handler，紧接着就关闭了组件，消息来不及发出去导致失效。
     if (!isTempDevice) {
-      // 延迟执行：断开瞬间 server cleanUp 会熄屏（power_off_on_close），系统也可能因解锁/媒体路由点亮屏幕，
-      // 这些动作时序不可控。等它们都完成后（约 1.5s）再执行断开时操作，确保是最后一步、不被覆盖。
+      // 断开时操作统一原则：先判断设备当前状态，已经是目标状态就不再操作（避免 POWER 键 toggle 反复翻转）。
+      // - 背光状态：dumpsys display 的第一个 "Display State=ON/OFF"（scrcpy 用 SurfaceControl 关背光，
+      //   此时 mWakefulness 仍是 Awake，所以必须用 Display State 判断亮/灭，不能用 mWakefulness）。
+      // - 锁屏状态：mWakefulness=Asleep/Dozing 表示系统已休眠（已锁屏）。
+      // 延迟执行：等 server cleanUp 的电源动作完成后再判断，确保读到的是最终状态。
+      final String delay = "sleep 2; ";
+      final String displayState = "dumpsys display | grep -m1 'Display State='";
+      final String wakefulness = "dumpsys power | grep -m1 'mWakefulness'";
       if (device.lockOnClose) {
-        // 断开时锁屏：若屏幕还亮着则按电源键熄灭锁定。
-        // 主要靠 ScrcpyStream 的 power_off_on_close 让 server cleanUp 主动熄屏（不点亮），这里做兜底。
+        // 断开时锁屏：仅当系统未休眠（仍 Awake）时才按 POWER 锁屏；已休眠则跳过。
         AdbTools.runOnceCmd(device,
-          "sleep 1.5; dumpsys power | grep -q 'mWakefulness=Awake' && input keyevent 26", ignored -> { });
+          delay + wakefulness + " | grep -q 'Awake' && input keyevent 26", ignored -> { });
+      } else if (device.screenOffOnClose) {
+        // 断开时熄屏：仅当主屏背光仍亮（Display State=ON）时才按 POWER 熄屏；已熄屏则跳过。
+        // 这样无论 server cleanUp 把屏幕留在什么状态，最终都稳定在熄屏，且不会重复 toggle。
+        AdbTools.runOnceCmd(device,
+          delay + displayState + " | grep -q 'ON' && input keyevent 26", ignored -> { });
       } else if (device.lightOnClose) {
-        // 断开时恢复背光：延时后若屏幕已灭（Asleep/Doze）则按电源键点亮
+        // 断开时恢复背光：仅当主屏背光已灭（Display State=OFF）时才按 POWER 点亮；已亮则跳过。
         AdbTools.runOnceCmd(device,
-          "sleep 1.5; dumpsys power | grep -Eq 'mWakefulness=(Asleep|Dozing)' && input keyevent 26", ignored -> { });
+          delay + displayState + " | grep -q 'OFF' && input keyevent 26", ignored -> { });
       }
     }
     // 关闭组件

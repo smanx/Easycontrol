@@ -121,7 +121,9 @@ public class ScrcpyStream {
        // 断开时熄屏/锁屏：任一开启则 power_off_on_close=true，让 server cleanUp 主动熄屏，避免 restoreDisplayPower 把屏幕点亮。
        // 关键：cleanUp 里 powerOffScreen 分支优先于 restoreDisplayPower（连接时关背光注册的恢复亮屏），
        // 否则单应用投屏断连时 cleanUp 会把屏幕点亮，导致“断开后息屏”失效。
-       .append("power_off_on_close=").append(device.screenOffOnClose || device.lockOnClose).append(" ")
+       // screenOffOnClose 不用 server 的 POWER toggle（背光已关但系统 Awake 时会误点亮导致交替），
+       // 改由 Client.close 用条件式命令确定性熄屏；lockOnClose 仍交给 server cleanUp 锁屏。
+       .append("power_off_on_close=").append(device.lockOnClose).append(" ")
         // 连接时唤醒：勾了自动唤醒就让 server 启动时注入 POWER 键，真正唤醒被控端退出 Doze/锁屏。
         // 否则被控端停留在断开时的锁屏状态，Android 会丢弃注入的触摸导致卡死（必须手动按电源键）。
         // 即使同时勾了关背光也要先唤醒：server powerOn 后有 500ms 延时避免与随后的关屏竞态。
