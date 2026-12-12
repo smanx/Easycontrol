@@ -118,7 +118,7 @@
   <string name="toast_get_apps_fail">获取应用列表失败，请检查连接</string>
   <string name="toast_get_apps_empty">未获取到应用</string>
   <string name="device_ppi">PPI (像素密度)</string>
-  <string name="device_ppi_hint">留空用设备默认，如 320；调整应用显示大小</string>
+  <string name="device_ppi_hint">留空用本机PPI（当前 %1$d）；调整应用显示大小</string>
   <string name="device_adb_port">ADB 端口</string>
   <string name="device_server_port">服务端口</string>
 
@@ -139,6 +139,8 @@
   <string name="device_keep_wake_on_running_detail">运行过程中被控端不锁定（修改锁定时间）</string>
   <string name="device_change_resolution_on_running">自适应分辨率</string>
   <string name="device_change_resolution_on_running_detail">开启后会自动修改被控端分辨率以适应窗口大小，可能会无法自动恢复(可手动恢复)，慎重考虑</string>
+  <string name="device_drag_resize">拖拽自适应</string>
+  <string name="device_drag_resize_detail">仅扩展屏/单应用生效。开启后虚拟屏分辨率保持与本机一致，窗口模式下拖动窗口会同步改变虚拟屏分辨率</string>
   <string name="device_small_to_mini_on_running">小窗自动挂起</string>
   <string name="device_small_to_mini_on_running_detail">触摸小窗以外位置时自动最小化</string>
   <string name="device_full_to_mini_on_running">全屏挂起为Mini栏</string>

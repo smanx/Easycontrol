@@ -213,8 +213,13 @@ public class ClientStream {
         scrcpyStream.writeControl(ScrcpyProtocol.injectKeycode(android.view.KeyEvent.ACTION_UP, powerKey, 0, 0));
         break;
       }
-      case 5: // 按比例改分辨率：scrcpy 无对应命令
-      case 9: // 指定分辨率：scrcpy 无对应命令
+      case 9: { // 指定分辨率：[type=9][int width][int height] → scrcpy TYPE_RESIZE_DISPLAY（虚拟屏 flex_display）
+        int width = byteBuffer.getInt();
+        int height = byteBuffer.getInt();
+        scrcpyStream.writeControl(ScrcpyProtocol.resizeDisplay(width, height));
+        break;
+      }
+      case 5: // 按比例改分辨率：scrcpy 无对应命令，忽略
       default:
         break;
     }

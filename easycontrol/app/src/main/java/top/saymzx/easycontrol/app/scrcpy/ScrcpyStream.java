@@ -92,6 +92,8 @@ public class ScrcpyStream {
     // 分辨率降级决策已上移到 Client 层：连接前预检被控端分辨率，若超过本机解码上限则弹框
     // 询问用户，用户选择后的有效 max_size 通过 maxSizeOverride 传入，这里直接采用。
     if (maxSizeOverride != null) maxSize = maxSizeOverride;
+    // 拖拽自适应：视频尺寸须等于虚拟屏尺寸（1:1），max_size 必须为 0，否则 resize 后画面被 clamp
+    if (device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) maxSize = 0;
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;
@@ -138,9 +140,17 @@ public class ScrcpyStream {
       // singleApp 为空即"空扩展屏"（虚拟屏不启动任何应用）。
       // 若启用了「连接时修改分辨率」，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
       // 自定义 PPI 通过 /dpi 附加。应用在连接后通过 TYPE_START_APP 控制消息启动。
-      int dpi = device.ppi > 0 ? device.ppi : 0;
+      // 未配置 PPI（值为 0）时默认用本机（控制端）PPI，让虚拟屏显示密度与控制端一致。
+      int dpi = device.ppi > 0 ? device.ppi
+        : top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize().densityDpi;
       StringBuilder nd = new StringBuilder("new_display=");
-      if (device.customResolutionOnConnect && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
+      if (device.dragResize) {
+        // 拖拽自适应：虚拟屏初始分辨率 = 本机真实分辨率（全屏时即控制端全屏分辨率）
+        android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+        nd.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
+        // flex_display 允许运行时 TYPE_RESIZE_DISPLAY 改变虚拟屏尺寸（否则 server 拒绝 resize）
+        cmd.append("flex_display=true ");
+      } else if (device.customResolutionOnConnect && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
         nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
       }
       if (dpi > 0) nd.append('/').append(dpi);

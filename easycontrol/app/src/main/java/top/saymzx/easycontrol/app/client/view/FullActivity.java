@@ -34,6 +34,9 @@ public class FullActivity extends Activity implements SensorEventListener {
   private ClientController clientController;
   private ActivityFullBinding activityFullBinding;
   private boolean autoRotate;
+  // 拖拽自适应：全屏分辨率=本机真实分辨率，记录上次已发送的尺寸避免重复 resize
+  private int lastFullResizeW = 0;
+  private int lastFullResizeH = 0;
   private boolean light = true;
   private PerfHud perfHud;
 
@@ -211,6 +214,16 @@ public class FullActivity extends Activity implements SensorEventListener {
     byteBuffer.flip();
     clientController.handleAction("updateMaxSize", byteBuffer, 0);
     if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent((float) width / height), 0);
+    // 拖拽自适应：全屏时虚拟屏分辨率保持与控制端全屏（本机真实分辨率）一致
+    if (device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+      android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+      int rw = metrics.widthPixels, rh = metrics.heightPixels;
+      if (rw != lastFullResizeW || rh != lastFullResizeH) {
+        lastFullResizeW = rw;
+        lastFullResizeH = rh;
+        clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(rw, rh), 0);
+      }
+    }
   }
 
   public void hide() {

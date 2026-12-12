@@ -364,9 +364,15 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 宽度不得小于按比例算出的最小宽度（短边=minLength），触底后宽高一起停。
   private void setSmallWindowSize(ByteBuffer byteBuffer) {
     int width = byteBuffer.getInt();
+    int height = byteBuffer.getInt();
     final int finalWidth;
     final int finalHeight;
-    if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
+    // 拖拽自适应：宽高独立（不等比），直接用传入的宽高（虚拟屏分辨率会同步跟随）
+    boolean dragResize = device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    if (dragResize) {
+      finalWidth = Math.max(width, 1);
+      finalHeight = Math.max(height > 0 ? height : width, 1);
+    } else if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
       float ratio = (float) videoSize.first / videoSize.second;
       int minWidth = ratio >= 1f ? (int) (minLength * ratio) : minLength;
       width = Math.max(width, minWidth);
@@ -374,7 +380,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
       finalHeight = (int) (width / ratio);
     } else {
       finalWidth = Math.max(width, 1);
-      finalHeight = Math.max(byteBuffer.getInt(), 1);
+      finalHeight = Math.max(height > 0 ? height : finalWidth, 1);
     }
     AppData.uiHandler.post(() -> {
       smallWindowSize = new Pair<>(finalWidth, finalHeight);

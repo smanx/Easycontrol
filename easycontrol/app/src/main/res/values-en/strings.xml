@@ -118,7 +118,7 @@
   <string name="toast_get_apps_fail">Failed to get app list, check connection</string>
   <string name="toast_get_apps_empty">No apps found</string>
   <string name="device_ppi">PPI (pixel density)</string>
-  <string name="device_ppi_hint">Empty for device default, e.g. 320; adjust app display size</string>
+  <string name="device_ppi_hint">Empty for local PPI (currently %1$d); adjust app display size</string>
   <string name="device_adb_port">ADB Port</string>
   <string name="device_server_port">Server Port</string>
 
@@ -139,6 +139,8 @@
   <string name="device_keep_wake_on_running_detail">Remote device won\'t lock when connected</string>
   <string name="device_change_resolution_on_running">Adaptive resolution</string>
   <string name="device_change_resolution_on_running_detail">Override remote device\'s resolution. WARNING: resolution may not reset automatically when disconnected(you can manually reset it in details page)</string>
+  <string name="device_drag_resize">Adaptive drag resize</string>
+  <string name="device_drag_resize_detail">Only for extended display / single-app. When enabled, virtual display resolution matches this device, and dragging the floating window resizes the virtual display in real time</string>
   <string name="device_small_to_mini_on_running">Floating window auto minimize</string>
   <string name="device_small_to_mini_on_running_detail">Touch outside of floating window to minimize it</string>
   <string name="device_full_to_mini_on_running">Fullscreen auto minimize</string>

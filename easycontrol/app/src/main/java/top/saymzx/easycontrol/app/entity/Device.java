@@ -29,6 +29,8 @@ public class Device {
   public boolean changeToFullOnConnect = false;
   public boolean keepWakeOnRunning = true;
   public boolean changeResolutionOnRunning = false;
+  // 拖拽自适应：仅扩展屏/单应用生效。开启后虚拟屏分辨率=本机真实分辨率，小窗拖动时实时改虚拟屏分辨率
+  public boolean dragResize = false;
   public boolean smallToMiniOnRunning = false;
   public boolean fullToMiniOnRunning = true;
   public boolean miniTimeoutOnRunning = false;
@@ -102,6 +104,7 @@ public class Device {
     newDevice.changeToFullOnConnect = changeToFullOnConnect;
     newDevice.keepWakeOnRunning = keepWakeOnRunning;
     newDevice.changeResolutionOnRunning = changeResolutionOnRunning;
+    newDevice.dragResize = dragResize;
     newDevice.smallToMiniOnRunning = smallToMiniOnRunning;
     newDevice.fullToMiniOnRunning = fullToMiniOnRunning;
     newDevice.miniTimeoutOnRunning = miniTimeoutOnRunning;

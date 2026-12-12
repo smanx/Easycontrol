@@ -134,6 +134,7 @@ public final class AppStore {
     target.changeToFullOnConnect = cfg.changeToFullOnConnect;
     target.keepWakeOnRunning = cfg.keepWakeOnRunning;
     target.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
+    target.dragResize = cfg.dragResize;
     target.smallToMiniOnRunning = cfg.smallToMiniOnRunning;
     target.fullToMiniOnRunning = cfg.fullToMiniOnRunning;
     target.miniTimeoutOnRunning = cfg.miniTimeoutOnRunning;

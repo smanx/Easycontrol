@@ -41,6 +41,10 @@ public class SmallView extends ViewOutlineProvider {
   // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
   // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
   private volatile boolean isResizing = false;
+  // 拖拽自适应：节流发 resize，记住最后一次拖动尺寸以便松手时补发最终值
+  private long lastResizeTime = 0;
+  private int lastDragWidth = 0;
+  private int lastDragHeight = 0;
 
   // 悬浮窗
   private final ModuleSmallViewBinding smallView = ModuleSmallViewBinding.inflate(LayoutInflater.from(AppData.applicationContext));
@@ -359,24 +363,33 @@ public class SmallView extends ViewOutlineProvider {
         case MotionEvent.ACTION_MOVE:
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
-          // 左/上角：向外拖（dx<0 或 dy<0）应放大，故取反；与右下角共用同一套"取较大位移"逻辑
+          // 左/上角：向外拖（dx<0 或 dy<0）应放大，故取反
           int effDx = left ? -dx : dx;
           int effDy = top ? -dy : dy;
-          float deltaByHeight = effDy * ratio[0];
-          float delta = Math.abs(effDx) >= Math.abs(deltaByHeight) ? effDx : deltaByHeight;
-          int width = startWidth[0] + (int) delta;
-          // 与控制器一致的最小宽度钳制
           int minLength = PublicTools.dp2px(200f);
-          int minWidth = ratio[0] >= 1f ? (int) (minLength * ratio[0]) : minLength;
-          width = Math.max(width, minWidth);
+          int width, height;
+          if (dragResizeEnabled()) {
+            // 拖拽自适应：宽高各自跟随手指独立变化，不必保持比例（虚拟屏分辨率会同步跟着变）
+            width = Math.max(startWidth[0] + effDx, minLength);
+            height = Math.max(startHeight[0] + effDy, minLength);
+          } else {
+            // 普通模式：强制等比，取较大位移为基准
+            float deltaByHeight = effDy * ratio[0];
+            float delta = Math.abs(effDx) >= Math.abs(deltaByHeight) ? effDx : deltaByHeight;
+            width = startWidth[0] + (int) delta;
+            int minWidth = ratio[0] >= 1f ? (int) (minLength * ratio[0]) : minLength;
+            width = Math.max(width, minWidth);
+            height = 0; // 控制器按 ratio 从 width 算高度
+          }
 
-          // 与右下角完全相同的机制：拖动中只改画面尺寸，窗口 WRAP_CONTENT 自动等比缩放，实时流畅。
+          // 拖动中只改画面尺寸，窗口 WRAP_CONTENT 自动缩放，实时流畅。
           // 不调 updateViewLayout 改位置——那会触发窗口重测吞掉尺寸，导致"只平移不放大"。
-          setSmallWindowSize(width, 0);
+          setSmallWindowSize(width, height);
           break;
         case MotionEvent.ACTION_UP:
         case MotionEvent.ACTION_CANCEL:
           isResizing = false;
+          flushDragResize();
           break;
       }
       return true;
@@ -390,6 +403,34 @@ public class SmallView extends ViewOutlineProvider {
     byteBuffer.putInt(height);
     byteBuffer.flip();
     clientController.handleAction("setSmallWindowSize", byteBuffer, 0);
+    // 拖拽自适应：宽高独立（不等比），窗口像素尺寸即虚拟屏目标分辨率，节流发送
+    if (dragResizeEnabled()) {
+      int w = width;
+      int h = height > 0 ? height : width;
+      lastDragWidth = w;
+      lastDragHeight = h;
+      long now = System.currentTimeMillis();
+      if (now - lastResizeTime >= 300) {
+        lastResizeTime = now;
+        sendResize(w, h);
+      }
+    }
+  }
+
+  // 拖拽自适应是否生效：仅扩展屏/单应用且配置开启
+  private boolean dragResizeEnabled() {
+    return device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+  }
+
+  // 松手时补发最终分辨率（避开节流丢失最后一次）
+  private void flushDragResize() {
+    if (dragResizeEnabled() && lastDragWidth > 0)
+      sendResize(lastDragWidth, lastDragHeight);
+  }
+
+  private void sendResize(int width, int height) {
+    clientController.handleAction("writeByteBuffer",
+      top.saymzx.easycontrol.app.client.tools.ControlPacket.createChangeResolutionEvent(width, height), 0);
   }
 
   private void updateSite(int x, int y) {

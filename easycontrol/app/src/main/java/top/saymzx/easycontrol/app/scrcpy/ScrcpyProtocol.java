@@ -33,6 +33,7 @@ public final class ScrcpyProtocol {
   public static final int TYPE_SET_CLIPBOARD = 9;
   public static final int TYPE_SET_DISPLAY_POWER = 10;
   public static final int TYPE_ROTATE_DEVICE = 11;
+  public static final int TYPE_RESIZE_DISPLAY = 21;
 
   // ===== 帧包：从流中读一帧 =====
   // 帧格式：[long ptsAndFlags][int packetSize][data]
@@ -121,6 +122,18 @@ public final class ScrcpyProtocol {
   public static ByteBuffer rotateDevice() {
     ByteBuffer b = ByteBuffer.allocate(1);
     b.put((byte) TYPE_ROTATE_DEVICE);
+    b.flip();
+    return b;
+  }
+
+  // 运行时改变虚拟屏尺寸（TYPE_RESIZE_DISPLAY=21，u16 大端宽高）。仅 flex_display 虚拟屏有效。
+  public static ByteBuffer resizeDisplay(int width, int height) {
+    width = Math.max(1, Math.min(65535, width));
+    height = Math.max(1, Math.min(65535, height));
+    ByteBuffer b = ByteBuffer.allocate(1 + 2 + 2);
+    b.put((byte) TYPE_RESIZE_DISPLAY);
+    b.putShort((short) width);
+    b.putShort((short) height);
     b.flip();
     return b;
   }

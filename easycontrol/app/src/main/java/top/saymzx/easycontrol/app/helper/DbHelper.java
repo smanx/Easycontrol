@@ -14,8 +14,8 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
-  // 升到 28：新增 screenOffOnClose 列（断开时息屏）
-  private static final int version = 28;
+  // 升到 29：新增 dragResize 列（拖拽自适应）
+  private static final int version = 29;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -48,6 +48,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("changeToFullOnConnect integer,");
     stringBuilder.append("keepWakeOnRunning integer,");
     stringBuilder.append("changeResolutionOnRunning integer,");
+    stringBuilder.append("dragResize integer,");
     stringBuilder.append("smallToMiniOnRunning integer,");
     stringBuilder.append("fullToMiniOnRunning integer,");
     stringBuilder.append("miniTimeoutOnRunning integer,");
@@ -173,6 +174,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("changeToFullOnConnect", device.changeToFullOnConnect ? 1 : 0);
     values.put("keepWakeOnRunning", device.keepWakeOnRunning ? 1 : 0);
     values.put("changeResolutionOnRunning", device.changeResolutionOnRunning ? 1 : 0);
+    values.put("dragResize", device.dragResize ? 1 : 0);
     values.put("smallToMiniOnRunning", device.smallToMiniOnRunning ? 1 : 0);
     values.put("fullToMiniOnRunning", device.fullToMiniOnRunning ? 1 : 0);
     values.put("miniTimeoutOnRunning", device.miniTimeoutOnRunning ? 1 : 0);
@@ -278,6 +280,10 @@ public class DbHelper extends SQLiteOpenHelper {
           device.changeResolutionOnRunning = cursor.getInt(i) == 1;
           break;
         }
+        case "dragResize": {
+          device.dragResize = cursor.getInt(i) == 1;
+          break;
+        }
         case "smallToMiniOnRunning": {
           device.smallToMiniOnRunning = cursor.getInt(i) == 1;
           break;
@@ -379,6 +385,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("changeToFullOnConnect", d.changeToFullOnConnect);
     o.put("keepWakeOnRunning", d.keepWakeOnRunning);
     o.put("changeResolutionOnRunning", d.changeResolutionOnRunning);
+    o.put("dragResize", d.dragResize);
     o.put("smallToMiniOnRunning", d.smallToMiniOnRunning);
     o.put("fullToMiniOnRunning", d.fullToMiniOnRunning);
     o.put("miniTimeoutOnRunning", d.miniTimeoutOnRunning);
@@ -424,6 +431,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.changeToFullOnConnect = o.optBoolean("changeToFullOnConnect", false);
     d.keepWakeOnRunning = o.optBoolean("keepWakeOnRunning", true);
     d.changeResolutionOnRunning = o.optBoolean("changeResolutionOnRunning", false);
+    d.dragResize = o.optBoolean("dragResize", false);
     d.smallToMiniOnRunning = o.optBoolean("smallToMiniOnRunning", false);
     d.fullToMiniOnRunning = o.optBoolean("fullToMiniOnRunning", true);
     d.miniTimeoutOnRunning = o.optBoolean("miniTimeoutOnRunning", false);
