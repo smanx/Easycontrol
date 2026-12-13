@@ -39,6 +39,9 @@ public class ScrcpyStream {
 
   public boolean isClosed = false;
   public final String startAppPackage;
+  // 镜像模式：捕获的是被控端真实主屏(ScreenCapture)，不支持 TYPE_RESIZE_DISPLAY 运行时改分辨率。
+  // server 的 resizeDisplay() 会把 ScreenCapture 强转成 NewDisplayCapture，镜像模式下强转失败直接崩溃。
+  private final boolean isMirror;
 
   public ScrcpyStream(Device device, boolean withAudio) throws Exception {
     this(device, withAudio, null, -1);
@@ -48,6 +51,7 @@ public class ScrcpyStream {
   // scid：实例唯一 id（-1 表示传统单实例 socket 名 "scrcpy"）
   public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride, int scid) throws Exception {
     this.scid = scid;
+    this.isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     // scrcpy 规则：scid<=0 → "scrcpy"；否则 socket 名为 "scrcpy_%08x"（8 位十六进制）
     this.socketName = scid <= 0 ? "scrcpy" : String.format(java.util.Locale.ROOT, "scrcpy_%08x", scid);
     // 每个投屏实例使用独立 ADB 连接（不进共享缓存）：多实例时关闭其中一个不能影响其他实例。
@@ -245,7 +249,15 @@ public class ScrcpyStream {
   }
 
   public void writeControl(ByteBuffer data) throws Exception {
-    if (controlStream != null && !isClosed) controlStream.write(data);
+    if (controlStream == null || isClosed) return;
+    // 镜像模式安全护栏：TYPE_RESIZE_DISPLAY(21) 仅对虚拟屏(NewDisplayCapture)有效。
+    // 镜像模式捕获真实主屏(ScreenCapture)，server 收到 resize 会强转失败并崩溃(server 端无法在此控制)，
+    // 因此在控制出口直接拦截，杜绝镜像模式因分辨率变更导致 server 崩溃、投屏秒断。
+    if (isMirror && data != null && data.hasArray() && data.array().length > 0
+      && (data.array()[data.arrayOffset() + data.position()] & 0xFF) == ScrcpyProtocol.TYPE_RESIZE_DISPLAY) {
+      return;
+    }
+    controlStream.write(data);
   }
 
   public void close() {

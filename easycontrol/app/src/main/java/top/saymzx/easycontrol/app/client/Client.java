@@ -97,8 +97,9 @@ public class Client {
         if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
         else if (savedMode != null && savedMode == 3) clientController.handleAction("changeToFull", null, 0);
         else clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
-        // 运行启动时操作
-        if (device.customResolutionOnConnect) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(device.customResolutionWidth, device.customResolutionHeight), 0);
+        // 运行启动时操作：自定义分辨率仅虚拟屏(扩展屏/单应用)有效。
+        // 镜像模式捕获真实主屏，server 收到 TYPE_RESIZE_DISPLAY 会强转 ScreenCapture 失败而崩溃。
+        if (device.customResolutionOnConnect && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(device.customResolutionWidth, device.customResolutionHeight), 0);
         // “连接时唤醒”与“连接时关闭背光”语义冲突：若选了关背光，就跳过唤醒，
         // 否则会先亮屏再黑屏（唤醒默认开启）。关屏延迟也去掉，连接后直接熄屏。
         // 连接时唤醒：关背光（turnScreenOff）已由 ScrcpyPlayer 在视频流就绪后用 scrcpy 原生
