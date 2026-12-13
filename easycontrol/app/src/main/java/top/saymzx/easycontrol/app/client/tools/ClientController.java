@@ -531,7 +531,9 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     // 初始化
     if (this.surfaceTexture == null) {
       this.surfaceTexture = surfaceTexture;
-      handle.run();
+      // handle.run() 会同步创建 ClientPlayer/ScrcpyPlayer，其构造函数读第一帧视频数据可能阻塞，
+      // 不能在主线程(ANR)也不能在 mainHandler(会堵住菜单/触摸/心跳共用的动作队列)。用独立线程隔离。
+      new Thread(handle::run, "easycontrol-player-init").start();
     } else textureView.setSurfaceTexture(this.surfaceTexture);
   }
 

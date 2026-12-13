@@ -46,6 +46,12 @@ public class SmallView extends ViewOutlineProvider {
   private int lastDragWidth = 0;
   private int lastDragHeight = 0;
 
+  // 当前显示中的投屏悬浮窗(root)集合：用于判断是否只有单个窗口。
+  // 单窗口时无需置顶（本就在最上层），且 removeView+addView 置顶会重建 InputChannel 导致
+  // input frame 与渲染位置错位、窗口「假死」；只有多窗口并存时才需要置顶被操控的那个。
+  private static final java.util.Set<View> activeOverlays =
+    java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
   // 悬浮窗
   private final ModuleSmallViewBinding smallView = ModuleSmallViewBinding.inflate(LayoutInflater.from(AppData.applicationContext));
   private final WindowManager.LayoutParams smallViewParams =
@@ -68,6 +74,9 @@ public class SmallView extends ViewOutlineProvider {
   public static void bringOverlayToFront(View root, WindowManager.LayoutParams params) {
     if (root == null || params == null) return;
     if (topOverlay.get() == root) return; // 已在顶层，避免无谓的 detach/attach
+    // 只有一个投屏窗口时无需置顶：它本就在最上层；且 removeView+addView 会重建 InputChannel，
+    // 使 input frame 与渲染位置错位，导致窗口无法拖动/菜单无响应。多窗口时才需要置顶被操控者。
+    if (activeOverlays.size() < 2) return;
     try {
       AppData.windowManager.removeView(root);
     } catch (Exception ignored) {
@@ -77,6 +86,15 @@ public class SmallView extends ViewOutlineProvider {
       topOverlay = new java.lang.ref.WeakReference<>(root);
     } catch (Exception ignored) {
     }
+  }
+
+  // 注册/注销显示中的投屏悬浮窗（SmallView 与 MiniView 共用）
+  static void registerOverlay(View root) {
+    if (root != null) activeOverlays.add(root);
+  }
+
+  static void unregisterOverlay(View root) {
+    if (root != null) activeOverlays.remove(root);
   }
 
   // 窗口被移除时，若它是当前顶层窗口则清空记录
@@ -127,6 +145,7 @@ public class SmallView extends ViewOutlineProvider {
     if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
     // 显示
     AppData.windowManager.addView(smallView.getRoot(), smallViewParams);
+    registerOverlay(smallView.getRoot());
     topOverlay = new java.lang.ref.WeakReference<>(smallView.getRoot()); // 新显示的窗口即顶层
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
     // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
@@ -157,6 +176,7 @@ public class SmallView extends ViewOutlineProvider {
       AppData.windowManager.removeView(smallView.getRoot());
     } catch (Exception ignored) {
     }
+    unregisterOverlay(smallView.getRoot());
     clearTopOverlay(smallView.getRoot());
     isShow = false;
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
@@ -168,9 +188,9 @@ public class SmallView extends ViewOutlineProvider {
     smallView.getRoot().setOnTouchHandle(event -> {
       if (event.getAction() == MotionEvent.ACTION_DOWN)
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
-      // 置顶必须在手势结束后做：若在 ACTION_DOWN 里 removeView+addView，会销毁并重建窗口的
-      // InputChannel，InputDispatcher 会把已建立的 touch target 重定向到下层窗口，导致本次触摸
-      // "透传"到另一个投屏窗口。故延迟到 ACTION_UP 且 post 到下一消息循环，确保手势完全结束。
+      // 手势结束后置顶当前操控的窗口：bringOverlayToFront 内部仅当多窗口并存时才真正置顶
+      // （单窗口跳过，避免 removeView+addView 重建 InputChannel 造成窗口假死）。
+      // 必须在 ACTION_UP 且 post 到下一消息循环，避免 ACTION_DOWN 重建窗口破坏正在进行的 touch target。
       if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
         smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams));
       }

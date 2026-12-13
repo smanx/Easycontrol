@@ -19,8 +19,8 @@ public class Device {
   // 画面最大边长（控制清晰度）：0 = 跟随分辨率（scrcpy max_size=0，不缩放）
   public int maxSize = 0;
   public int maxFps = 60;
-  public int maxVideoBit = 4;
-  public boolean useH265 = true;
+  public int maxVideoBit = 10;
+  public boolean useH265 = false;
   public boolean connectOnStart = false;
   public boolean customResolutionOnConnect = false;
   public boolean wakeOnConnect = true;
@@ -34,11 +34,26 @@ public class Device {
   public boolean smallToMiniOnRunning = false;
   public boolean fullToMiniOnRunning = true;
   public boolean miniTimeoutOnRunning = false;
-  // 断开时操作三者互斥：锁定（按电源键触发 keyguard）、息屏（仅关背光不锁屏）、恢复背光
-  public boolean lockOnClose = false;   // 断开时锁定：默认关闭
-  public boolean screenOffOnClose = false; // 断开时息屏：默认关闭（power_off_on_close 关背光，不锁屏）
+  // 【旧字段，仅用于数据库升级迁移，UI 与运行时不再使用】
+  public boolean lockOnClose = false;
+  public boolean screenOffOnClose = false;
   public boolean lightOnClose = false;
+  // 自动重连
   public boolean reconnectOnClose = false;
+  // ===== 连接后 ADB 操作（非工具，独立 ADB 连接执行）=====
+  // 亮屏/熄屏互斥（背光层），锁屏/解锁互斥（keyguard 层）
+  public boolean wakeOnConnectAdb = false;   // 连接后亮屏
+  public boolean sleepOnConnectAdb = false;  // 连接后熄屏
+  public boolean lockOnConnectAdb = false;   // 连接后锁屏
+  public boolean unlockOnConnectAdb = false; // 连接后解锁
+  public int connectOpDelay = 2;             // 连接后操作延迟（秒）
+  // ===== 断开后 ADB 操作（非工具，独立 ADB 连接执行）=====
+  public boolean wakeOnCloseAdb = false;     // 断开后亮屏
+  public boolean sleepOnCloseAdb = false;    // 断开后熄屏
+  public boolean lockOnCloseAdb = false;     // 断开后锁屏
+  public boolean unlockOnCloseAdb = false;   // 断开后解锁
+  // 断开时操作延迟（秒）：断开后等待 server cleanUp 完成再判断屏幕状态，默认 2 秒
+  public int closeDelay = 2;
   public int customResolutionWidth = 1080;
   public int customResolutionHeight = 2400;
   public int smallX = 200;
@@ -112,6 +127,16 @@ public class Device {
     newDevice.screenOffOnClose = screenOffOnClose;
     newDevice.lightOnClose = lightOnClose;
     newDevice.reconnectOnClose = reconnectOnClose;
+    newDevice.wakeOnConnectAdb = wakeOnConnectAdb;
+    newDevice.sleepOnConnectAdb = sleepOnConnectAdb;
+    newDevice.lockOnConnectAdb = lockOnConnectAdb;
+    newDevice.unlockOnConnectAdb = unlockOnConnectAdb;
+    newDevice.connectOpDelay = connectOpDelay;
+    newDevice.wakeOnCloseAdb = wakeOnCloseAdb;
+    newDevice.sleepOnCloseAdb = sleepOnCloseAdb;
+    newDevice.lockOnCloseAdb = lockOnCloseAdb;
+    newDevice.unlockOnCloseAdb = unlockOnCloseAdb;
+    newDevice.closeDelay = closeDelay;
 
     newDevice.customResolutionWidth = customResolutionWidth;
     newDevice.customResolutionHeight = customResolutionHeight;

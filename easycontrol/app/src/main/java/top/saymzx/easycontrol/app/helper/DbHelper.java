@@ -14,8 +14,8 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
-  // 升到 29：新增 dragResize 列（拖拽自适应）
-  private static final int version = 29;
+  // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
+  private static final int version = 31;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -56,6 +56,16 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("screenOffOnClose integer,");
     stringBuilder.append("lightOnClose integer,");
     stringBuilder.append("reconnectOnClose integer,");
+    stringBuilder.append("wakeOnConnectAdb integer,");
+    stringBuilder.append("sleepOnConnectAdb integer,");
+    stringBuilder.append("lockOnConnectAdb integer,");
+    stringBuilder.append("unlockOnConnectAdb integer,");
+    stringBuilder.append("connectOpDelay integer,");
+    stringBuilder.append("wakeOnCloseAdb integer,");
+    stringBuilder.append("sleepOnCloseAdb integer,");
+    stringBuilder.append("lockOnCloseAdb integer,");
+    stringBuilder.append("unlockOnCloseAdb integer,");
+    stringBuilder.append("closeDelay integer,");
     stringBuilder.append("customResolutionWidth integer,");
     stringBuilder.append("customResolutionHeight integer,");
     stringBuilder.append("smallX integer,");
@@ -151,6 +161,13 @@ public class DbHelper extends SQLiteOpenHelper {
   }
 
   private ContentValues getValues(Device device) {
+    // 旧配置迁移：旧版断开时三项(锁屏/息屏/恢复背光)映射到新版断开后 ADB 四项。
+    // 仅当新字段均为默认值、且旧字段有值时迁移，避免覆盖用户已设置的新配置。
+    if (!device.wakeOnCloseAdb && !device.sleepOnCloseAdb && !device.lockOnCloseAdb && !device.unlockOnCloseAdb) {
+      if (device.lockOnClose) device.lockOnCloseAdb = true;
+      else if (device.screenOffOnClose) device.sleepOnCloseAdb = true;
+      else if (device.lightOnClose) device.wakeOnCloseAdb = true;
+    }
     ContentValues values = new ContentValues();
     values.put("uuid", device.uuid);
     values.put("type", device.type);
@@ -182,6 +199,16 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("screenOffOnClose", device.screenOffOnClose ? 1 : 0);
     values.put("lightOnClose", device.lightOnClose ? 1 : 0);
     values.put("reconnectOnClose", device.reconnectOnClose ? 1 : 0);
+    values.put("wakeOnConnectAdb", device.wakeOnConnectAdb ? 1 : 0);
+    values.put("sleepOnConnectAdb", device.sleepOnConnectAdb ? 1 : 0);
+    values.put("lockOnConnectAdb", device.lockOnConnectAdb ? 1 : 0);
+    values.put("unlockOnConnectAdb", device.unlockOnConnectAdb ? 1 : 0);
+    values.put("connectOpDelay", device.connectOpDelay);
+    values.put("wakeOnCloseAdb", device.wakeOnCloseAdb ? 1 : 0);
+    values.put("sleepOnCloseAdb", device.sleepOnCloseAdb ? 1 : 0);
+    values.put("lockOnCloseAdb", device.lockOnCloseAdb ? 1 : 0);
+    values.put("unlockOnCloseAdb", device.unlockOnCloseAdb ? 1 : 0);
+    values.put("closeDelay", device.closeDelay);
     values.put("customResolutionWidth", device.customResolutionWidth);
     values.put("customResolutionHeight", device.customResolutionHeight);
     values.put("smallX", device.smallX);
@@ -312,6 +339,46 @@ public class DbHelper extends SQLiteOpenHelper {
           device.reconnectOnClose = cursor.getInt(i) == 1;
           break;
         }
+        case "wakeOnConnectAdb": {
+          device.wakeOnConnectAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "sleepOnConnectAdb": {
+          device.sleepOnConnectAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "lockOnConnectAdb": {
+          device.lockOnConnectAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "unlockOnConnectAdb": {
+          device.unlockOnConnectAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "connectOpDelay": {
+          device.connectOpDelay = cursor.getInt(i);
+          break;
+        }
+        case "wakeOnCloseAdb": {
+          device.wakeOnCloseAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "sleepOnCloseAdb": {
+          device.sleepOnCloseAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "lockOnCloseAdb": {
+          device.lockOnCloseAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "unlockOnCloseAdb": {
+          device.unlockOnCloseAdb = cursor.getInt(i) == 1;
+          break;
+        }
+        case "closeDelay": {
+          device.closeDelay = cursor.getInt(i);
+          break;
+        }
         case "customResolutionWidth": {
           device.customResolutionWidth = cursor.getInt(i);
           break;
@@ -393,6 +460,16 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("screenOffOnClose", d.screenOffOnClose);
     o.put("lightOnClose", d.lightOnClose);
     o.put("reconnectOnClose", d.reconnectOnClose);
+    o.put("wakeOnConnectAdb", d.wakeOnConnectAdb);
+    o.put("sleepOnConnectAdb", d.sleepOnConnectAdb);
+    o.put("lockOnConnectAdb", d.lockOnConnectAdb);
+    o.put("unlockOnConnectAdb", d.unlockOnConnectAdb);
+    o.put("connectOpDelay", d.connectOpDelay);
+    o.put("wakeOnCloseAdb", d.wakeOnCloseAdb);
+    o.put("sleepOnCloseAdb", d.sleepOnCloseAdb);
+    o.put("lockOnCloseAdb", d.lockOnCloseAdb);
+    o.put("unlockOnCloseAdb", d.unlockOnCloseAdb);
+    o.put("closeDelay", d.closeDelay);
     o.put("customResolutionWidth", d.customResolutionWidth);
     o.put("customResolutionHeight", d.customResolutionHeight);
     o.put("smallX", d.smallX);
@@ -421,8 +498,8 @@ public class DbHelper extends SQLiteOpenHelper {
     d.isAudio = o.optBoolean("isAudio", false);
     d.maxSize = o.optInt("maxSize", 0);
     d.maxFps = o.optInt("maxFps", 60);
-    d.maxVideoBit = o.optInt("maxVideoBit", 4);
-    d.useH265 = o.optBoolean("useH265", true);
+    d.maxVideoBit = o.optInt("maxVideoBit", 10);
+    d.useH265 = o.optBoolean("useH265", false);
     d.connectOnStart = o.optBoolean("connectOnStart", false);
     d.customResolutionOnConnect = o.optBoolean("customResolutionOnConnect", false);
     d.wakeOnConnect = o.optBoolean("wakeOnConnect", true);
@@ -439,6 +516,22 @@ public class DbHelper extends SQLiteOpenHelper {
     d.screenOffOnClose = o.optBoolean("screenOffOnClose", false);
     d.lightOnClose = o.optBoolean("lightOnClose", false);
     d.reconnectOnClose = o.optBoolean("reconnectOnClose", false);
+    d.wakeOnConnectAdb = o.optBoolean("wakeOnConnectAdb", false);
+    d.sleepOnConnectAdb = o.optBoolean("sleepOnConnectAdb", false);
+    d.lockOnConnectAdb = o.optBoolean("lockOnConnectAdb", false);
+    d.unlockOnConnectAdb = o.optBoolean("unlockOnConnectAdb", false);
+    d.connectOpDelay = o.optInt("connectOpDelay", 2);
+    d.wakeOnCloseAdb = o.optBoolean("wakeOnCloseAdb", false);
+    d.sleepOnCloseAdb = o.optBoolean("sleepOnCloseAdb", false);
+    d.lockOnCloseAdb = o.optBoolean("lockOnCloseAdb", false);
+    d.unlockOnCloseAdb = o.optBoolean("unlockOnCloseAdb", false);
+    // JSON 场景的旧配置迁移（APP 独立配置里可能存的是旧字段）
+    if (!d.wakeOnCloseAdb && !d.sleepOnCloseAdb && !d.lockOnCloseAdb && !d.unlockOnCloseAdb) {
+      if (o.optBoolean("lockOnClose", false)) d.lockOnCloseAdb = true;
+      else if (o.optBoolean("screenOffOnClose", false)) d.sleepOnCloseAdb = true;
+      else if (o.optBoolean("lightOnClose", false)) d.wakeOnCloseAdb = true;
+    }
+    d.closeDelay = o.optInt("closeDelay", 2);
     d.customResolutionWidth = o.optInt("customResolutionWidth", 1080);
     d.customResolutionHeight = o.optInt("customResolutionHeight", 2400);
     d.smallX = o.optInt("smallX", 200);

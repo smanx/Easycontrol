@@ -72,7 +72,7 @@ public class DeviceDetailActivity extends Activity {
 
   // 绘制UI
   private static final String[] maxFpsList = new String[]{"90", "60", "40", "30", "20", "10"};
-  private static final String[] maxVideoBitList = new String[]{"50", "40", "30", "24", "20", "16", "12", "8", "6", "4", "2", "1"};
+  private static final String[] maxVideoBitList = new String[]{"50", "40", "30", "24", "20", "16", "12", "10", "8", "6", "4", "2", "1"};
 
   private void drawUI() {
     if (configPkg != null) {
@@ -92,15 +92,26 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.ppi.setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     // PPI 留空时默认用本机（控制端）PPI，提示语动态显示当前本机 PPI
     activityDeviceDetailBinding.ppi.setHint(getString(R.string.device_ppi_hint, PublicTools.getScreenSize().densityDpi));
+    activityDeviceDetailBinding.connectOpDelay.setText(String.valueOf(device.connectOpDelay));
+    activityDeviceDetailBinding.closeDelay.setText(String.valueOf(device.closeDelay));
     activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
     activityDeviceDetailBinding.customResolution.setVisibility(device.customResolutionOnConnect ? View.VISIBLE : View.GONE);
     activityDeviceDetailBinding.customResolutionWidth.setText(String.valueOf(device.customResolutionWidth));
     activityDeviceDetailBinding.customResolutionHeight.setText(String.valueOf(device.customResolutionHeight));
-    // ===== 连接时操作：连接发起那一刻下发给工具的全部参数（含屏幕/电源控制这类工具自带功能） =====
+    // 连接后/断开后 ADB 电源操作互斥数组：亮屏↔熄屏、锁屏↔解锁，各区两组
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cWakeCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cSleepCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cLockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cUnlockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dWakeCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dSleepCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dLockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dUnlockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
+    // ===== 连接时操作：只放 scrcpy 工具启动参数（连接发起那一刻下发给工具） =====
     activityDeviceDetailBinding.layoutOnConnect.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_custom_resolution_on_connect), getString(R.string.device_custom_resolution_on_connect_detail), device.customResolutionOnConnect, isChecked -> activityDeviceDetailBinding.customResolution.setVisibility(isChecked ? View.VISIBLE : View.GONE)).getRoot(), 0);
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_wake_on_connect), getString(R.string.device_wake_on_connect_detail), device.wakeOnConnect, isChecked -> device.wakeOnConnect = isChecked).getRoot());
-    // 连接时关闭背光：由 scrcpy SET_DISPLAY_POWER 在连接就绪后下发，属连接那一刻的屏幕控制
+    // 连接时关闭背光：scrcpy 原生 SET_DISPLAY_POWER(false)，连接就绪后下发给工具，属启动参数
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_light_off_on_connect), getString(R.string.device_light_off_on_connect_detail), device.lightOffOnConnect, isChecked -> device.lightOffOnConnect = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_drag_resize), getString(R.string.device_drag_resize_detail), device.dragResize, isChecked -> device.dragResize = isChecked).getRoot());
     String followResolutionText = getString(R.string.device_max_size_follow);
@@ -114,34 +125,30 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_fps), getString(R.string.device_max_fps_detail), String.valueOf(device.maxFps), maxFpsAdapter, str -> device.maxFps = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_video_bit), getString(R.string.device_max_video_bit_detail), String.valueOf(device.maxVideoBit), maxVideoBitAdapter, str -> device.maxVideoBit = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_h265), getString(R.string.device_use_h265_detail), device.useH265, isChecked -> device.useH265 = isChecked).getRoot());
-    // 屏幕电源控制：锁屏 / 息屏 / 恢复背光 三者互斥，都是随连接配置下发给工具的功能
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] lockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] screenOffCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] lightCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    lockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_lock_on_close), getString(R.string.device_lock_on_close_detail), device.lockOnClose, isChecked -> {
-      device.lockOnClose = isChecked;
-      if (isChecked) {
-        screenOffCard[0].itemSwitch.setChecked(false);
-        lightCard[0].itemSwitch.setChecked(false);
-      }
+    // ===== 连接后操作（ADB）：连接成功后由项目用独立 ADB 连接执行的电源操作，非工具参数 =====
+    activityDeviceDetailBinding.layoutOnConnectAdb.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectAdbSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectAdbSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+    // 亮屏 / 熄屏 互斥
+    cWakeCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_wake), getString(R.string.device_adb_wake_detail), device.wakeOnConnectAdb, isChecked -> {
+      device.wakeOnConnectAdb = isChecked;
+      if (isChecked) cSleepCard[0].itemSwitch.setChecked(false);
     });
-    screenOffCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_screen_off_on_close), getString(R.string.device_screen_off_on_close_detail), device.screenOffOnClose, isChecked -> {
-      device.screenOffOnClose = isChecked;
-      if (isChecked) {
-        lockCard[0].itemSwitch.setChecked(false);
-        lightCard[0].itemSwitch.setChecked(false);
-      }
+    cSleepCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_sleep), getString(R.string.device_adb_sleep_detail), device.sleepOnConnectAdb, isChecked -> {
+      device.sleepOnConnectAdb = isChecked;
+      if (isChecked) cWakeCard[0].itemSwitch.setChecked(false);
     });
-    lightCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_light_on_close), getString(R.string.device_light_on_close_detail), device.lightOnClose, isChecked -> {
-      device.lightOnClose = isChecked;
-      if (isChecked) {
-        lockCard[0].itemSwitch.setChecked(false);
-        screenOffCard[0].itemSwitch.setChecked(false);
-      }
+    // 锁屏 / 解锁 互斥
+    cLockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_lock), getString(R.string.device_adb_lock_detail), device.lockOnConnectAdb, isChecked -> {
+      device.lockOnConnectAdb = isChecked;
+      if (isChecked) cUnlockCard[0].itemSwitch.setChecked(false);
     });
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(lockCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(screenOffCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(lightCard[0].getRoot());
+    cUnlockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_unlock), getString(R.string.device_adb_unlock_detail), device.unlockOnConnectAdb, isChecked -> {
+      device.unlockOnConnectAdb = isChecked;
+      if (isChecked) cLockCard[0].itemSwitch.setChecked(false);
+    });
+    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cWakeCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cSleepCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cLockCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cUnlockCard[0].getRoot());
     // ===== 运行时操作：连接运行过程中才用到的项目行为 =====
     activityDeviceDetailBinding.layoutOnRunning.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnRunningSub.setVisibility(activityDeviceDetailBinding.layoutOnRunningSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_show_nav_bar_on_connect), getString(R.string.device_show_nav_bar_on_connect_detail), device.showNavBarOnConnect, isChecked -> device.showNavBarOnConnect = isChecked).getRoot());
@@ -152,7 +159,31 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_small_to_mini_on_running), getString(R.string.device_small_to_mini_on_running_detail), device.smallToMiniOnRunning, isChecked -> device.smallToMiniOnRunning = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_full_to_mini_on_running), getString(R.string.device_full_to_mini_on_running_detail), device.fullToMiniOnRunning, isChecked -> device.fullToMiniOnRunning = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_mini_timeout_on_running), getString(R.string.device_mini_timeout_on_running_detail), device.miniTimeoutOnRunning, isChecked -> device.miniTimeoutOnRunning = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_reconnect_on_close), getString(R.string.device_reconnect_on_close_detail), device.reconnectOnClose, isChecked -> device.reconnectOnClose = isChecked).getRoot());
+    // ===== 断开后操作（ADB）：断开后由项目用独立 ADB 连接执行的电源操作，非工具参数 =====
+    activityDeviceDetailBinding.layoutOnClose.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnCloseSub.setVisibility(activityDeviceDetailBinding.layoutOnCloseSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+    // 亮屏 / 熄屏 互斥
+    dWakeCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_wake), getString(R.string.device_adb_wake_detail), device.wakeOnCloseAdb, isChecked -> {
+      device.wakeOnCloseAdb = isChecked;
+      if (isChecked) dSleepCard[0].itemSwitch.setChecked(false);
+    });
+    dSleepCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_sleep), getString(R.string.device_adb_sleep_detail), device.sleepOnCloseAdb, isChecked -> {
+      device.sleepOnCloseAdb = isChecked;
+      if (isChecked) dWakeCard[0].itemSwitch.setChecked(false);
+    });
+    // 锁屏 / 解锁 互斥
+    dLockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_lock), getString(R.string.device_adb_lock_detail), device.lockOnCloseAdb, isChecked -> {
+      device.lockOnCloseAdb = isChecked;
+      if (isChecked) dUnlockCard[0].itemSwitch.setChecked(false);
+    });
+    dUnlockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_unlock), getString(R.string.device_adb_unlock_detail), device.unlockOnCloseAdb, isChecked -> {
+      device.unlockOnCloseAdb = isChecked;
+      if (isChecked) dLockCard[0].itemSwitch.setChecked(false);
+    });
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(dWakeCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(dSleepCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(dLockCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(dUnlockCard[0].getRoot());
+    activityDeviceDetailBinding.layoutOnCloseSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_reconnect_on_close), getString(R.string.device_reconnect_on_close_detail), device.reconnectOnClose, isChecked -> device.reconnectOnClose = isChecked).getRoot());
   }
 
   // 把 APP 独立配置的字段覆盖到设备对象
@@ -168,8 +199,13 @@ public class DeviceDetailActivity extends Activity {
     d.dragResize = cfg.dragResize;
     d.smallToMiniOnRunning = cfg.smallToMiniOnRunning; d.fullToMiniOnRunning = cfg.fullToMiniOnRunning;
     d.miniTimeoutOnRunning = cfg.miniTimeoutOnRunning;
-    d.lockOnClose = cfg.lockOnClose; d.screenOffOnClose = cfg.screenOffOnClose; d.lightOnClose = cfg.lightOnClose;
+    d.wakeOnConnectAdb = cfg.wakeOnConnectAdb; d.sleepOnConnectAdb = cfg.sleepOnConnectAdb;
+    d.lockOnConnectAdb = cfg.lockOnConnectAdb; d.unlockOnConnectAdb = cfg.unlockOnConnectAdb;
+    d.connectOpDelay = cfg.connectOpDelay;
+    d.wakeOnCloseAdb = cfg.wakeOnCloseAdb; d.sleepOnCloseAdb = cfg.sleepOnCloseAdb;
+    d.lockOnCloseAdb = cfg.lockOnCloseAdb; d.unlockOnCloseAdb = cfg.unlockOnCloseAdb;
     d.reconnectOnClose = cfg.reconnectOnClose;
+    d.closeDelay = cfg.closeDelay;
   }
 
   // 设置监听
@@ -203,6 +239,22 @@ public class DeviceDetailActivity extends Activity {
         device.customResolutionOnConnect = true;
         device.customResolutionWidth = Integer.parseInt(width);
         device.customResolutionHeight = Integer.parseInt(height);
+      }
+      // 连接操作延迟：0-60 秒，非法或空回退默认 2 秒
+      String connDelayStr = String.valueOf(activityDeviceDetailBinding.connectOpDelay.getText()).trim();
+      try {
+        int d = connDelayStr.isEmpty() ? 2 : Integer.parseInt(connDelayStr);
+        device.connectOpDelay = (d >= 0 && d <= 60) ? d : 2;
+      } catch (NumberFormatException e) {
+        device.connectOpDelay = 2;
+      }
+      // 断开操作延迟：0-60 秒，非法或空回退默认 2 秒
+      String delayStr = String.valueOf(activityDeviceDetailBinding.closeDelay.getText()).trim();
+      try {
+        int d = delayStr.isEmpty() ? 2 : Integer.parseInt(delayStr);
+        device.closeDelay = (d >= 0 && d <= 60) ? d : 2;
+      } catch (NumberFormatException e) {
+        device.closeDelay = 2;
       }
       if (configPkg != null) {
         // APP 独立配置：写 AppStore，不写设备数据库

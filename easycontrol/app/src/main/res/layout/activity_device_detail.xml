@@ -292,6 +292,86 @@
         </LinearLayout>
       </LinearLayout>
 
+      <!-- 连接后操作：项目自己用独立 ADB 连接执行（非 scrcpy 工具参数） -->
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="15dp"
+        android:background="@drawable/background_cron"
+        android:orientation="vertical"
+        android:paddingStart="15dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="15dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+          android:id="@+id/layout_on_connect_adb"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:background="@color/cardBackground"
+          android:gravity="center_vertical"
+          android:orientation="horizontal"
+          android:paddingTop="6dp"
+          android:paddingBottom="6dp">
+
+          <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="@string/device_on_connect_adb"
+            android:textColor="@color/onCardBackground"
+            android:textSize="@dimen/middleFont" />
+
+          <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/chevron_down"
+            android:tint="@color/onCardBackground" />
+        </LinearLayout>
+
+        <LinearLayout
+          android:id="@+id/layout_on_connect_adb_sub"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:visibility="gone">
+
+          <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:text="@string/device_connect_op_delay"
+              android:textColor="@color/onCardBackground"
+              android:textSize="@dimen/smallFont" />
+
+            <EditText
+              android:id="@+id/connectOpDelay"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="10dp"
+              android:background="@drawable/background_cron_stroke"
+              android:digits="0123456789"
+              android:gravity="center"
+              android:hint="@string/device_connect_op_delay_hint"
+              android:inputType="number"
+              android:padding="8dp"
+              android:textColor="@color/onCardBackground"
+              android:textColorHint="@color/onCardBackgroundSecond"
+              android:textSize="@dimen/smallFont" />
+          </LinearLayout>
+        </LinearLayout>
+      </LinearLayout>
+
       <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -335,6 +415,86 @@
           android:layout_height="wrap_content"
           android:orientation="vertical"
           android:visibility="gone" />
+      </LinearLayout>
+
+      <!-- 断开时操作：项目自己用独立 ADB 连接执行的操作（非 scrcpy 工具参数） -->
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="15dp"
+        android:background="@drawable/background_cron"
+        android:orientation="vertical"
+        android:paddingStart="15dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="15dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+          android:id="@+id/layout_on_close"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:background="@color/cardBackground"
+          android:gravity="center_vertical"
+          android:orientation="horizontal"
+          android:paddingTop="6dp"
+          android:paddingBottom="6dp">
+
+          <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="@string/device_on_close"
+            android:textColor="@color/onCardBackground"
+            android:textSize="@dimen/middleFont" />
+
+          <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/chevron_down"
+            android:tint="@color/onCardBackground" />
+        </LinearLayout>
+
+        <LinearLayout
+          android:id="@+id/layout_on_close_sub"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:visibility="gone">
+
+          <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:text="@string/device_close_delay"
+              android:textColor="@color/onCardBackground"
+              android:textSize="@dimen/smallFont" />
+
+            <EditText
+              android:id="@+id/closeDelay"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="10dp"
+              android:background="@drawable/background_cron_stroke"
+              android:digits="0123456789"
+              android:gravity="center"
+              android:hint="@string/device_close_delay_hint"
+              android:inputType="number"
+              android:padding="8dp"
+              android:textColor="@color/onCardBackground"
+              android:textColorHint="@color/onCardBackgroundSecond"
+              android:textSize="@dimen/smallFont" />
+          </LinearLayout>
+        </LinearLayout>
       </LinearLayout>
 
     </LinearLayout>

@@ -106,6 +106,8 @@ public class Client {
         // SET_DISPLAY_POWER 处理并靠 cleanup 恢复；这里只在不需要关屏时执行唤醒，
         // 避免“先亮屏再黑屏”。
         if (!isTempDevice && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
+        // 连接后 ADB 电源操作（非工具，独立 ADB 连接，带延迟）：亮屏/熄屏/锁屏/解锁
+        runPowerActions(device, true);
       }
       if (!bool) {
         // 虚拟屏模式失败多为被控端 Android 15 的 ADD_TRUSTED_DISPLAY 权限限制
@@ -373,6 +375,43 @@ public class Client {
     }
   }
 
+  /**
+   * 连接后/断开后的 ADB 电源操作（非工具，走独立 ADB 连接）。
+   * 亮屏/熄屏管背光层（KEYCODE_WAKEUP=224 / KEYCODE_SLEEP=223，均幂等）；
+   * 锁屏/解锁均用 POWER 键 toggle + 状态判定：按主屏背光(Display State)判断锁定/解锁态——
+   * 亮屏(ON)=解锁态、熄屏(OFF)=锁定态；锁屏仅亮屏时按 POWER 熄灭、解锁仅熄屏时按 POWER 点亮，
+   * 已是目标态则跳过，避免反复翻转。（部分 ROM 如 ColorOS 的 POWER 只切背光、mWakefulness 恒为 Awake，
+   * 故用 Display State 判定更可靠。）两组互斥各自二选一，可各执行一个；带延迟等待状态稳定。
+   */
+  public static void runPowerActions(Device device, boolean onConnect) {
+    if (device == null || device.isTempDevice()) return;
+    boolean wake, sleep, lock, unlock;
+    int delaySec;
+    if (onConnect) {
+      wake = device.wakeOnConnectAdb; sleep = device.sleepOnConnectAdb;
+      lock = device.lockOnConnectAdb; unlock = device.unlockOnConnectAdb;
+      delaySec = device.connectOpDelay;
+    } else {
+      wake = device.wakeOnCloseAdb; sleep = device.sleepOnCloseAdb;
+      lock = device.lockOnCloseAdb; unlock = device.unlockOnCloseAdb;
+      delaySec = device.closeDelay;
+    }
+    if (!wake && !sleep && !lock && !unlock) return;
+    if (delaySec < 0 || delaySec > 60) delaySec = 2;
+    StringBuilder cmd = new StringBuilder("sleep ").append(delaySec).append("; ");
+    // 背光层：亮屏 / 熄屏（互斥，二选一）
+    if (wake) cmd.append("input keyevent 224; ");       // KEYCODE_WAKEUP
+    else if (sleep) cmd.append("input keyevent 223; "); // KEYCODE_SLEEP
+    // 锁屏 / 解锁（互斥，二选一）：均用 POWER 键 toggle，带状态判定避免反复翻转。
+    // 用主屏背光状态判断：亮屏(ON)=解锁态、熄屏(OFF)=锁定态（部分 ROM 的 mWakefulness 恒为 Awake，不可靠）。
+    // - 锁屏：仅当背光仍亮(ON，解锁态)时才按 POWER 熄灭锁定；已熄屏(OFF)则跳过
+    // - 解锁：仅当背光已灭(OFF，锁定态)时才按 POWER 点亮解锁；已亮(ON)则跳过
+    final String displayState = "dumpsys display | grep -m1 'Display State='";
+    if (lock) cmd.append(displayState).append(" | grep -q 'ON' && input keyevent 26; ");
+    else if (unlock) cmd.append(displayState).append(" | grep -q 'OFF' && input keyevent 26; ");
+    AdbTools.runOnceCmd(device, cmd.toString(), ignored -> { });
+  }
+
   private void close(ByteBuffer byteBuffer) {
     if (isClosed) return;
     isClosed = true;
@@ -385,32 +424,8 @@ public class Client {
     allClient.remove(device.uuid);
     // 投屏连接关闭：刷新设备列表，立即移除投屏中流动边框（无需跳转页面/onResume）
     notifyDeviceListUpdated();
-    // 运行断开时操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
-    // 之前通过 handleAction 异步 post 到 handler，紧接着就关闭了组件，消息来不及发出去导致失效。
-    if (!isTempDevice) {
-      // 断开时操作统一原则：先判断设备当前状态，已经是目标状态就不再操作（避免 POWER 键 toggle 反复翻转）。
-      // - 背光状态：dumpsys display 的第一个 "Display State=ON/OFF"（scrcpy 用 SurfaceControl 关背光，
-      //   此时 mWakefulness 仍是 Awake，所以必须用 Display State 判断亮/灭，不能用 mWakefulness）。
-      // - 锁屏状态：mWakefulness=Asleep/Dozing 表示系统已休眠（已锁屏）。
-      // 延迟执行：等 server cleanUp 的电源动作完成后再判断，确保读到的是最终状态。
-      final String delay = "sleep 2; ";
-      final String displayState = "dumpsys display | grep -m1 'Display State='";
-      final String wakefulness = "dumpsys power | grep -m1 'mWakefulness'";
-      if (device.lockOnClose) {
-        // 断开时锁屏：仅当系统未休眠（仍 Awake）时才按 POWER 锁屏；已休眠则跳过。
-        AdbTools.runOnceCmd(device,
-          delay + wakefulness + " | grep -q 'Awake' && input keyevent 26", ignored -> { });
-      } else if (device.screenOffOnClose) {
-        // 断开时熄屏：仅当主屏背光仍亮（Display State=ON）时才按 POWER 熄屏；已熄屏则跳过。
-        // 这样无论 server cleanUp 把屏幕留在什么状态，最终都稳定在熄屏，且不会重复 toggle。
-        AdbTools.runOnceCmd(device,
-          delay + displayState + " | grep -q 'ON' && input keyevent 26", ignored -> { });
-      } else if (device.lightOnClose) {
-        // 断开时恢复背光：仅当主屏背光已灭（Display State=OFF）时才按 POWER 点亮；已亮则跳过。
-        AdbTools.runOnceCmd(device,
-          delay + displayState + " | grep -q 'OFF' && input keyevent 26", ignored -> { });
-      }
-    }
+    // 断开后 ADB 电源操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
+    runPowerActions(device, false);
     // 关闭组件
     if (clientPlayer != null) clientPlayer.close();
     if (clientController != null) clientController.close();

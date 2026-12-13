@@ -142,6 +142,16 @@ public final class AppStore {
     target.screenOffOnClose = cfg.screenOffOnClose;
     target.lightOnClose = cfg.lightOnClose;
     target.reconnectOnClose = cfg.reconnectOnClose;
+    target.wakeOnConnectAdb = cfg.wakeOnConnectAdb;
+    target.sleepOnConnectAdb = cfg.sleepOnConnectAdb;
+    target.lockOnConnectAdb = cfg.lockOnConnectAdb;
+    target.unlockOnConnectAdb = cfg.unlockOnConnectAdb;
+    target.connectOpDelay = cfg.connectOpDelay;
+    target.wakeOnCloseAdb = cfg.wakeOnCloseAdb;
+    target.sleepOnCloseAdb = cfg.sleepOnCloseAdb;
+    target.lockOnCloseAdb = cfg.lockOnCloseAdb;
+    target.unlockOnCloseAdb = cfg.unlockOnCloseAdb;
+    target.closeDelay = cfg.closeDelay;
   }
 
   public static void removeConfig(String uuid, String pkg) {

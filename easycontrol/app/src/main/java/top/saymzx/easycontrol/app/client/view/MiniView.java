@@ -54,6 +54,7 @@ public class MiniView {
     ViewTools.viewAnim(miniView.getRoot(), true, PublicTools.dp2px(-40f), 0, (isStart -> {
       if (isStart) {
         AppData.windowManager.addView(miniView.getRoot(), miniViewParams);
+        SmallView.registerOverlay(miniView.getRoot());
         SmallView.setTopOverlay(miniView.getRoot());
       }
     }));
@@ -75,6 +76,7 @@ public class MiniView {
       if (timeoutListenerThread != null) timeoutListenerThread.interrupt();
     } catch (Exception ignored) {
     }
+    SmallView.unregisterOverlay(miniView.getRoot());
     SmallView.clearTopOverlay(miniView.getRoot());
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }

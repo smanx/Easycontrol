@@ -159,6 +159,21 @@
   <string name="device_light_on_close_detail">Restore remote device\'s backlight when disconnected; mutually exclusive with lock screen and screen off.</string>
   <string name="device_reconnect_on_close">Auto reconnect</string>
   <string name="device_reconnect_on_close_detail">Auto reconnect to remote device when accidentally disconnected</string>
+  <string name="device_close_delay">Disconnect action delay (s)</string>
+  <string name="device_close_delay_hint">Wait N seconds after disconnect before performing actions, default 2; 0 = immediate</string>
+
+  <!-- Post-connect / post-disconnect ADB power actions (not tool, independent ADB connection) -->
+  <string name="device_on_connect_adb">Post-connect actions</string>
+  <string name="device_adb_wake">Wake screen</string>
+  <string name="device_adb_wake_detail">Turn on the remote screen after connect/disconnect (WAKEUP); mutually exclusive with sleep</string>
+  <string name="device_adb_sleep">Sleep screen</string>
+  <string name="device_adb_sleep_detail">Turn off the remote screen after connect/disconnect (SLEEP); mutually exclusive with wake</string>
+  <string name="device_adb_lock">Lock screen</string>
+  <string name="device_adb_lock_detail">Press power key to lock the remote device after connect/disconnect, only when unlocked and skip if already locked; mutually exclusive with unlock</string>
+  <string name="device_adb_unlock">Unlock screen</string>
+  <string name="device_adb_unlock_detail">Press power key to unlock the remote device after connect/disconnect, only when locked and skip if already unlocked; mutually exclusive with lock</string>
+  <string name="device_connect_op_delay">Connect action delay (s)</string>
+  <string name="device_connect_op_delay_hint">Wait N seconds after connecting before performing actions, default 2; 0 = immediate</string>
 
   <string name="device_option">Options</string>
   <string name="device_is_audio">Audio</string>
@@ -169,7 +184,7 @@
   <string name="device_max_fps">FPS</string>
   <string name="device_max_fps_detail">Frame per seconds</string>
   <string name="device_max_video_bit">Bitrate</string>
-  <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 4, high value may increases latency.</string>
+  <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 10, high value may increases latency.</string>
   <string name="device_use_h265">H265</string>
   <string name="device_use_h265_detail">Enable H265 when available. Disable it when encountered display issues.</string>
   <string name="device_connect_on_start">Connect on start</string>

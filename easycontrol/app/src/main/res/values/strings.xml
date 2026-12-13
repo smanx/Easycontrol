@@ -159,6 +159,21 @@
   <string name="device_light_on_close_detail">断开时自动恢复被控端背光；与锁屏、息屏互斥</string>
   <string name="device_reconnect_on_close">自动重连</string>
   <string name="device_reconnect_on_close_detail">当意外断开时，自动重新连接</string>
+  <string name="device_close_delay">断开操作延迟（秒）</string>
+  <string name="device_close_delay_hint">断开后等待N秒再执行操作，默认2；0=立即</string>
+
+  <!-- 连接后/断开后 ADB 电源操作（非工具，独立 ADB 连接） -->
+  <string name="device_on_connect_adb">连接后操作</string>
+  <string name="device_adb_wake">亮屏</string>
+  <string name="device_adb_wake_detail">连接/断开后点亮被控端屏幕（WAKEUP）；与熄屏互斥</string>
+  <string name="device_adb_sleep">熄屏</string>
+  <string name="device_adb_sleep_detail">连接/断开后熄灭被控端屏幕（SLEEP）；与亮屏互斥</string>
+  <string name="device_adb_lock">锁屏</string>
+  <string name="device_adb_lock_detail">连接/断开后按电源键锁定被控端，仅解锁时触发、已锁定则跳过；与解锁互斥</string>
+  <string name="device_adb_unlock">解锁</string>
+  <string name="device_adb_unlock_detail">连接/断开后按电源键解锁被控端，仅锁定时触发、已解锁则跳过；与锁屏互斥</string>
+  <string name="device_connect_op_delay">连接操作延迟（秒）</string>
+  <string name="device_connect_op_delay_hint">连接成功后等待N秒再执行操作，默认2；0=立即</string>
 
   <string name="device_option">参数</string>
   <string name="device_is_audio">音频</string>
@@ -169,7 +184,7 @@
   <string name="device_max_fps">最大帧率</string>
   <string name="device_max_fps_detail">最大帧率限制，值越低画面越卡顿</string>
   <string name="device_max_video_bit">最大码率</string>
-  <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为4，过高会导致延迟增加</string>
+  <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为10，过高会导致延迟增加</string>
   <string name="device_use_h265">使用H265</string>
   <string name="device_use_h265_detail">使用H265，视频体积小延迟低，若画面异常可尝试关闭</string>
   <string name="device_connect_on_start">软件启动时打开</string>
