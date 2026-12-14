@@ -130,12 +130,17 @@ public class ScrcpyStream {
        // power_off_on_close=true：让 server cleanUp 退出时不点亮屏幕，避免 restoreDisplayPower
        // （连接时关背光注册的恢复亮屏）在断连瞬间点亮，与随后执行的断开后 ADB 熄屏/锁屏操作冲突。
        // 仅当断开后配置了熄屏/锁屏时开启；真正的电源动作由 Client.runPowerActions 用独立 ADB 执行。
-       .append("power_off_on_close=").append(device.sleepOnCloseAdb || device.lockOnCloseAdb).append(" ")
+       // 只跟锁屏绑定（恢复 v2.1.24）：server cleanUp 的 powerOffScreen 会触发系统 Dozing、
+       // 关掉虚拟屏，导致下次单应用投屏白屏。熄屏由 Client 的独立 ADB 命令执行，不交给 server。
+       .append("power_off_on_close=").append(device.lockOnCloseAdb).append(" ")
         // 连接时唤醒：勾了自动唤醒就让 server 启动时注入 POWER 键，真正唤醒被控端退出 Doze/锁屏。
         // 否则被控端停留在断开时的锁屏状态，Android 会丢弃注入的触摸导致卡死（必须手动按电源键）。
         // 即使同时勾了关背光也要先唤醒：server powerOn 后有 500ms 延时避免与随后的关屏竞态。
         // 单应用投屏 displayId=NONE 时 server 本就不会点亮，传 true 无副作用。
-        .append("power_on=").append(device.wakeOnConnect).append(" ")
+        // power_on 让 server 启动时注入 POWER 键(toggle)。镜像模式主屏常 Dozing, toggle 可唤醒;
+        // 虚拟屏模式(空扩展屏/单应用)下若被控端已 Awake(如刚 wakeup), toggle 反而熄灭主屏并触发系统
+        // Dozing、虚拟屏被关、投屏白屏。虚拟屏改由 ClientPlayer 发 SET_DISPLAY_POWER(true) 确定性点亮。
+        .append("power_on=").append(device.wakeOnConnect && isMirror).append(" ")
        // 官方 keep-active：server 内部每 4 秒调用 PowerManager.userActivity() 刷新唤醒计时器，
        // 保持被控端 Awake 使注入的触摸不被丢弃（部分 ROM 如 ColorOS 会在约 9 秒就自动休眠，
        // 导致"投屏静置后触控失效但返回键可用"）。该方案不改系统设置、不点亮屏幕面板，
