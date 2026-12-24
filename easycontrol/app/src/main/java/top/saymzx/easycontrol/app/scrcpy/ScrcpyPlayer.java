@@ -408,7 +408,14 @@ public class ScrcpyPlayer {
 
   // 创建并启动高优先级线程：串流线程对延迟敏感，系统繁忙时优先调度
   private static Thread startHighPriority(Runnable r, String name) {
-    Thread t = new Thread(r, name);
+    boolean audio = name != null && name.contains("audio");
+    Thread t = new Thread(() -> {
+      try {
+        Process.setThreadPriority(audio ? Process.THREAD_PRIORITY_URGENT_AUDIO : Process.THREAD_PRIORITY_URGENT_DISPLAY);
+      } catch (Throwable ignored) {
+      }
+      r.run();
+    }, name);
     t.setPriority(Thread.MAX_PRIORITY);
     t.start();
     return t;

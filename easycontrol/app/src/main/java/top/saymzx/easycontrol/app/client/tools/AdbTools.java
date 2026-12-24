@@ -91,9 +91,11 @@ public class AdbTools {
 
   public static void pushFile(Device device, InputStream file, String fileName, MyInterface.MyFunctionInt handleProcess) {
     new Thread(() -> {
+      Adb adb = null;
       try {
         String tempFileName = fileName;
-        Adb adb = connectADB(device);
+        // 临时独立 ADB 通道传输文件，避免占用常驻/投屏通道
+        adb = newAdb(device);
         // 因为糟糕的ADB，如果使用中文名的话，会崩溃，所以此处使用随机名词
         if (!Pattern.compile("^[a-zA-Z0-9\\(\\)\\-\\_\\[\\]\\.]+$").matcher(tempFileName).matches()) {
           int dotIndex = tempFileName.lastIndexOf(".");
@@ -102,15 +104,18 @@ public class AdbTools {
         adb.pushFile(file, "/sdcard/Download/Easycontrol/" + tempFileName, handleProcess);
       } catch (Exception ignored) {
         handleProcess.run(-1);
+      } finally {
+        if (adb != null) adb.close();
       }
     }).start();
   }
 
-  // 安装 APK 到被控端：先推送到临时路径，再用 pm install 安装，最后清理
+  // 安装 APK 到被控端：专用 ADB 通道推送临时文件再 pm install，完成后关闭通道
   public static void installApk(Device device, InputStream apk, MyInterface.MyFunctionBoolean handle) {
     new Thread(() -> {
+      Adb adb = null;
       try {
-        Adb adb = connectADB(device);
+        adb = newAdb(device);
         String remote = "/data/local/tmp/easycontrol_install_" + UUID.randomUUID() + ".apk";
         adb.pushFile(apk, remote, null);
         adb.runAdbCmd("chmod 644 " + remote);
@@ -121,6 +126,8 @@ public class AdbTools {
         AppData.uiHandler.post(() -> handle.run(ok));
       } catch (Exception e) {
         AppData.uiHandler.post(() -> handle.run(false));
+      } finally {
+        if (adb != null) adb.close();
       }
     }).start();
   }
@@ -129,6 +136,10 @@ public class AdbTools {
   public static String getApkPath(Device device, String pkg) throws Exception {
     Adb adb = connectADB(device);
     String out = adb.runAdbCmd("pm path " + pkg);
+    return parseApkPath(out);
+  }
+
+  private static String parseApkPath(String out) {
     if (out == null) return null;
     for (String line : out.split("\\r?\\n")) {
       String s = line.trim();
@@ -137,20 +148,23 @@ public class AdbTools {
     return null;
   }
 
-  // 从被控端拉取某个包的 APK 到本地输出流（导出到本地 / 安装到本机共用）
+  // 从被控端拉取某个包的 APK 到本地输出流（导出/安装到本机）：使用专用 ADB 通道，完成后关闭
   public static void pullApk(Device device, String pkg, java.io.OutputStream out, MyInterface.MyFunctionBoolean handle) {
     new Thread(() -> {
+      Adb adb = null;
       try {
-        String path = getApkPath(device, pkg);
+        adb = newAdb(device);
+        String path = parseApkPath(adb.runAdbCmd("pm path " + pkg));
         if (path == null || path.isEmpty()) {
           AppData.uiHandler.post(() -> handle.run(false));
           return;
         }
-        Adb adb = connectADB(device);
         adb.pullFile(path, out, null);
         AppData.uiHandler.post(() -> handle.run(true));
       } catch (Exception e) {
         AppData.uiHandler.post(() -> handle.run(false));
+      } finally {
+        if (adb != null) adb.close();
       }
     }).start();
   }

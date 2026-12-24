@@ -93,12 +93,11 @@ public class ScrcpyVideoDecoder {
           VideoStats.addDroppedFrame();
         }
         pendingOutputIndex = outIndex;
-        // 取消尚未执行的渲染任务，只把"渲染最新帧"排一次。
-        // onOutputBufferAvailable 在 playHandler 线程执行，连续到达的帧会在本轮 callback 结束后
-        // 只触发一次 renderLatest，渲染最后到达的那一帧 —— 实现零缓冲、最低延迟。
+        // 取消尚未执行的渲染任务，并用队首渲染缩短一帧调度延迟。
+        // onOutputBufferAvailable 在 playHandler 线程执行，渲染最新帧优先于后续回调处理。
         if (playHandler != null) {
           playHandler.removeCallbacks(renderLatest);
-          playHandler.post(renderLatest);
+          playHandler.postAtFrontOfQueue(renderLatest);
         } else {
           try { codec.releaseOutputBuffer(outIndex, true); } catch (IllegalStateException ignored) { }
         }

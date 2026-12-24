@@ -89,6 +89,9 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 执行线程：触控/控制动作需要低延迟，提升到显示级优先级
   private final HandlerThread mainThread = new HandlerThread("easycontrol_client_main", Process.THREAD_PRIORITY_URGENT_DISPLAY);
   private Handler mainHandler;
+  // 触控专用高优先级发送线程：与菜单/心跳等控制动作隔离，保证触控包按序且不排队
+  private final HandlerThread touchThread = new HandlerThread("easycontrol_touch", Process.THREAD_PRIORITY_URGENT_DISPLAY);
+  private Handler touchHandler;
   // 剪贴板轮询放独立后台线程，避免 binder 查询阻塞触控/控制队列
   private final HandlerThread clipboardThread = new HandlerThread("easycontrol_clipboard", Process.THREAD_PRIORITY_BACKGROUND);
   private Handler clipboardHandler;
@@ -101,6 +104,8 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     this.handle = handle;
     mainThread.start();
     mainHandler = new Handler(mainThread.getLooper());
+    touchThread.start();
+    touchHandler = new Handler(touchThread.getLooper());
     clipboardThread.start();
     clipboardHandler = new Handler(clipboardThread.getLooper());
     textureView.setSurfaceTextureListener(this);
@@ -364,6 +369,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     hide();
     remoteCollectStop = true;
     clipboardThread.quitSafely();
+    touchThread.quitSafely();
     mainThread.quitSafely();
     if (perfHudRef != null) perfHudRef.clear();
     if (surfaceTexture != null) surfaceTexture.release();
@@ -504,9 +510,18 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   private final int[] pointerList = new int[20];
 
   private void sendTouch(int action, long pointerId, float nx, float ny) {
-    if (clientStream == null) return;
-    ByteBuffer packet = clientStream.encodeTouch(action, pointerId, nx, ny);
-    if (packet != null) handleAction("writeScrcpyControl", packet, 0);
+    if (clientStream == null || closed) return;
+    final ByteBuffer packet = clientStream.encodeTouch(action, pointerId, nx, ny);
+    if (packet == null) return;
+    touchHandler.post(() -> {
+      if (closed) return;
+      try {
+        clientStream.writeScrcpyControl(packet);
+      } catch (Exception e) {
+        byte[] err = ("controller" + AppData.applicationContext.getString(R.string.toast_stream_closed) + "touch").getBytes(StandardCharsets.UTF_8);
+        Client.sendAction(device.uuid, "close", ByteBuffer.wrap(err), 0);
+      }
+    });
   }
 
   private void createTouchPacket(MotionEvent event, int action, int i) {
