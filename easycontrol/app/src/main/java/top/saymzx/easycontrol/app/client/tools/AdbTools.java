@@ -18,9 +18,9 @@ public class AdbTools {
   private static final HashMap<String, Adb> allAdbConnect = new HashMap<>();
   // 投屏串流使用的 ADB 单包上限：比文件传输的 1MB 小，避免一次灌入多帧削弱流控、增加画面/音频缓冲延迟
   public static final int CAST_ADB_MAX_DATA = 64 * 1024;
-  // 投屏 TCP 连接使用标准 512KB 收发缓冲：实测 64KB 小缓冲在部分机型（Android 9/WiFi）会触发 TCP 零窗口
-  // 长时间停顿，表现为画面卡住数秒但触控正常（文件传输同样使用 512KB）
-  public static final int CAST_TCP_BUFFER = 512 * 1024;
+  // 投屏 TCP 连接使用大收发缓冲 2MB：Nova 2S（Android 9/WiFi）实测 64KB 会触发 TCP 零窗口长时间停顿、
+  // 512KB 仍偶发卡顿；加大缓冲余量避免瞬时读取抖动放大成数秒停顿
+  public static final int CAST_TCP_BUFFER = 2 * 1024 * 1024;
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 

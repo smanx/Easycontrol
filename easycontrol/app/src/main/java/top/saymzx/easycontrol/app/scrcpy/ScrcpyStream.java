@@ -231,9 +231,9 @@ public class ScrcpyStream {
   private static final boolean sendDummyByte = false;
 
   // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界增长占用内存。
-  // 实测 32KB 小水位配合小 TCP 缓冲会在部分机型引发长时间卡顿，放宽到 1MB 仅作内存兜底；
+  // 实测 32KB 小水位配合小 TCP 缓冲会在部分机型引发长时间卡顿，放宽到 2MB 仅作内存兜底；
   // 延迟由视频队列 age 判定与丢到关键帧处理。
-  private static final long VIDEO_HIGH_WATER = 1024 * 1024L;
+  private static final long VIDEO_HIGH_WATER = 2 * 1024 * 1024L;
   private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {

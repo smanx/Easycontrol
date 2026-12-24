@@ -54,10 +54,10 @@ public class ScrcpyPlayer {
   private boolean surfaceLost = false;
 
   // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
-  // 发送端/ADB 常把多帧成簇送达（同一时刻连续塞入 5~6 帧，age≈0ms），不能按瞬时队列深度判拥塞；
-  // 只有最老帧等待超过 200ms 才是真正延迟积压，此时才进入"丢到下一个关键帧"模式并请求 IDR。
-  private static final int VIDEO_QUEUE_CAPACITY = 16;
-  private static final long VIDEO_QUEUE_MAX_AGE_NS = 200_000_000L;
+  // 发送端/ADB 常把多帧成簇送达（同一时刻连续塞入多帧，age≈0ms），不能按瞬时队列深度判拥塞；
+  // 只有最老帧等待超过 600ms 才是真正延迟积压，此时才进入"丢到下一个关键帧"模式并请求 IDR。
+  private static final int VIDEO_QUEUE_CAPACITY = 48;
+  private static final long VIDEO_QUEUE_MAX_AGE_NS = 600_000_000L;
   // 等待关键帧期间的重试间隔：超过该时间仍未收到关键帧则再次请求
   private static final long KEYFRAME_REQUEST_RETRY_MS = 500;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> videoFrameQueue =
