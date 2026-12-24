@@ -306,7 +306,10 @@ public class ScrcpyPlayer {
         // 低延迟追赶：队列过深或最老帧等待过久时，丢到下一个关键帧并请求 server 发 IDR。
         // 不随意丢单个 P 帧，避免参考链断裂花屏；下一个关键帧会完整重建画面。
         ScrcpyProtocol.Frame oldest = videoFrameQueue.peek();
-        boolean congested = videoFrameQueue.size() >= VIDEO_QUEUE_CONGESTION_DEPTH
+        // 解码器流水线已满时，解码线程会暂时等待输出回调归还名额，队列出现 1~2 帧属正常，
+        // 不按深度判拥塞，只保留超时判定，避免误触发丢到关键帧。
+        boolean pipelineFull = videoDecoder != null && videoDecoder.isPipelineFull();
+        boolean congested = (!pipelineFull && videoFrameQueue.size() >= VIDEO_QUEUE_CONGESTION_DEPTH)
           || (oldest != null && oldest.enqueueTimeNs > 0 && nowNs - oldest.enqueueTimeNs > VIDEO_QUEUE_MAX_AGE_NS);
         if (!droppingUntilKeyFrame && congested) {
           droppingUntilKeyFrame = true;
@@ -343,7 +346,7 @@ public class ScrcpyPlayer {
         ScrcpyProtocol.Frame f = videoFrameQueue.poll(100, TimeUnit.MILLISECONDS);
         if (f == null) continue;
         try {
-          videoDecoder.decode(ByteBuffer.wrap(f.data, 0, f.size), f.pts());
+          videoDecoder.decode(f.data, 0, f.size, f.pts());
         } finally {
           recycleVideoFrame(f);
         }

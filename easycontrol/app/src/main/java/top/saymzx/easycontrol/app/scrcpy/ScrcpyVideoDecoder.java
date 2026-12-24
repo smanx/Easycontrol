@@ -48,6 +48,14 @@ public class ScrcpyVideoDecoder {
   private static final long DECODE_IDLE_GAP_NS = 35_000_000L;
   // 单帧输出耗时上限（正常硬解/软解都在几十毫秒内，超过视为跨静止期的陈旧样本）
   private static final long DECODE_SAMPLE_MAX_NS = 500_000_000L;
+  // 送入 MediaCodec 的在途帧上限：限制解码器内部多帧流水线等待，避免排队深度增长拉高延迟。
+  // 实测普通/软解 OMX 解码器必须保持默认多帧流水线才能连续出帧（压到 2 帧会频繁超时、画面掉到几帧），
+  // 因此只对 Codec2 low-latency 解码器启用（压到 2 帧）；其他解码器 maxInFlightFrames=0 表示不限制。
+  // 超时后放行兜底，避免个别解码器依赖下一帧输入时把解码线程卡死。
+  private static final int IN_FLIGHT_LOW_LATENCY = 2;
+  private static final long IN_FLIGHT_ACQUIRE_TIMEOUT_NS = 40_000_000L;
+  private int maxInFlightFrames = 0;
+  private int inFlightFrames = 0;
   // 真实输出尺寸回调（MediaCodec 实际输出可能与 session meta 不一致，旋转时尤其明显）
   public interface OnOutputSizeChanged {
     void onOutputSizeChanged(int width, int height);
@@ -87,7 +95,7 @@ public class ScrcpyVideoDecoder {
             }
           }
         }
-        // 已重建解码器：旧 codec 的输出直接丢弃，避免混用
+        // 已重建解码器：旧 codec 的输出直接丢弃，避免混用，也不能动新 codec 的在途计数
         if (codec != decodec) {
           try { codec.releaseOutputBuffer(outIndex, false); } catch (IllegalStateException ignored) { }
           return;
@@ -100,6 +108,8 @@ public class ScrcpyVideoDecoder {
         rendered = true;
       } catch (IllegalStateException ignored) {
       }
+      // 输出缓冲已提交并渲染后归还一个在途名额，唤醒等待限制的解码线程
+      releaseInFlightFrame(codec);
       if (rendered) {
         Runnable r = frameRenderedListener;
         if (r != null) r.run();
@@ -109,6 +119,12 @@ public class ScrcpyVideoDecoder {
     @Override
     public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) {
       VideoStats.addDecodeError();
+      synchronized (lock) {
+        if (codec == decodec) {
+          inFlightFrames = 0;
+          lock.notifyAll();
+        }
+      }
     }
 
     @Override
@@ -163,6 +179,7 @@ public class ScrcpyVideoDecoder {
     VideoStats.setDecoder(codecName == null || codecName.isEmpty() ? mime : codecName,
       hw, h265 ? "H265" : "H264");
     MediaCodec newDecoder = null;
+    boolean lowLatency = false;
     // API 30+ 优先尝试 low-latency 模式；旧 OMX 硬解多数不支持该配置，Codec2 解码器尝试失败则自动回退普通模式
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
       && codecName != null && !codecName.isEmpty()
@@ -172,6 +189,7 @@ public class ScrcpyVideoDecoder {
         MediaFormat lowLatencyFormat = createFormat(mime, csd0, csd1);
         lowLatencyFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         newDecoder = buildAndStartDecoder(codecName, mime, lowLatencyFormat);
+        lowLatency = true;
       } catch (Throwable ignored) {
         LOW_LATENCY_UNSUPPORTED.add(codecName);
         newDecoder = null;
@@ -181,9 +199,63 @@ public class ScrcpyVideoDecoder {
       MediaFormat format = createFormat(mime, csd0, csd1);
       newDecoder = buildAndStartDecoder(codecName, mime, format);
     }
+    final boolean useLowLatency = lowLatency;
     synchronized (lock) {
       inputQueue.clear();
+      maxInFlightFrames = useLowLatency ? IN_FLIGHT_LOW_LATENCY : 0;
+      inFlightFrames = 0;
+      lock.notifyAll();
       decodec = newDecoder;
+    }
+  }
+
+  // 获取一个在途帧名额：仅 low-latency 解码器启用限制；在途数达到上限时等待输出回调归还（带超时兜底）
+  private boolean acquireInFlightFrame(MediaCodec codec) {
+    synchronized (lock) {
+      if (decodec != codec) return false;
+      if (maxInFlightFrames <= 0) return true;
+      long deadline = System.nanoTime() + IN_FLIGHT_ACQUIRE_TIMEOUT_NS;
+      while (decodec == codec && inFlightFrames >= maxInFlightFrames) {
+        long remainNs = deadline - System.nanoTime();
+        if (remainNs <= 0) {
+          // 兜底：超时后放行，避免解码器异常/特殊依赖下一帧时把解码线程卡死
+          break;
+        }
+        try {
+          lock.wait(remainNs / 1_000_000L, (int) (remainNs % 1_000_000L));
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return false;
+        }
+      }
+      if (decodec != codec) return false;
+      inFlightFrames++;
+      return true;
+    }
+  }
+
+  // 归还一个在途帧名额；已切换/重建的解码器输出不能影响新解码器的计数
+  private void releaseInFlightFrame(MediaCodec codec) {
+    if (maxInFlightFrames <= 0) return;
+    synchronized (lock) {
+      if (decodec == codec && inFlightFrames > 0) {
+        inFlightFrames--;
+        lock.notifyAll();
+      }
+    }
+  }
+
+  private void resetInFlightFramesLocked() {
+    inFlightFrames = 0;
+    lock.notifyAll();
+  }
+
+  // 解码器在途流水线是否已满：ScrcpyPlayer 用它区分“正常等待解码器归还名额”和真正的网络积压，
+  // 避免解码线程在等名额时短暂的帧队列排队被误判为拥塞而触发丢到关键帧。
+  public boolean isPipelineFull() {
+    if (maxInFlightFrames <= 0) return false;
+    synchronized (lock) {
+      return decodec != null && inFlightFrames >= maxInFlightFrames;
     }
   }
 
@@ -227,6 +299,7 @@ public class ScrcpyVideoDecoder {
         decodeStartTime.clear();
         lastQueueInputNs = 0;
         trackDecodeTime = false;
+        resetInFlightFramesLocked();
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
       this.width = newWidth;
@@ -261,6 +334,7 @@ public class ScrcpyVideoDecoder {
         inputQueue.clear();
         decodeStartTime.clear();
         lastQueueInputNs = 0;
+        resetInFlightFramesLocked();
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
     }
@@ -281,11 +355,12 @@ public class ScrcpyVideoDecoder {
       inputQueue.clear();
       decodeStartTime.clear();
       lastQueueInputNs = 0;
+      resetInFlightFramesLocked();
     }
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }
 
-  public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+  public void decode(byte[] data, int offset, int size, long ptsUs) throws InterruptedException {
     while (true) {
       MediaCodec codec;
       synchronized (lock) {
@@ -301,12 +376,16 @@ public class ScrcpyVideoDecoder {
       synchronized (lock) {
         if (decodec != codec) return;
       }
+      // 限制在途帧数：解码器内部流水线满时先等输出回调归还名额，避免多帧排队拉高延迟
+      if (!acquireInFlightFrame(codec)) return;
       try {
         ByteBuffer in = codec.getInputBuffer(inIndex);
-        if (in == null) continue;
-        int size = data.remaining();
+        if (in == null) {
+          releaseInFlightFrame(codec);
+          continue;
+        }
         in.clear();
-        in.put(data);
+        in.put(data, offset, size);
         codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
         // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
@@ -326,6 +405,7 @@ public class ScrcpyVideoDecoder {
         }
         return;
       } catch (Exception ignored) {
+        releaseInFlightFrame(codec);
         return;
       }
     }
@@ -340,6 +420,7 @@ public class ScrcpyVideoDecoder {
       decodeStartTime.clear();
       lastQueueInputNs = 0;
       trackDecodeTime = false;
+      resetInFlightFramesLocked();
     }
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }
