@@ -39,8 +39,10 @@ public class Adb {
   }
 
   private void connect(AdbKeyPair keyPair) throws Exception {
+    boolean isTcp = channel instanceof TcpChannel;
+    int localMaxData = isTcp ? AdbProtocol.CONNECT_MAXDATA_TCP : AdbProtocol.CONNECT_MAXDATA;
     // 连接ADB并认证
-    channel.write(AdbProtocol.generateConnect());
+    channel.write(AdbProtocol.generateConnect(localMaxData));
     AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
     if (message.command == AdbProtocol.CMD_AUTH) {
       channel.write(AdbProtocol.generateAuth(AdbProtocol.AUTH_TYPE_SIGNATURE, keyPair.signPayload(message.payload)));
@@ -54,7 +56,8 @@ public class Adb {
       channel.close();
       throw new Exception("ADB连接失败");
     }
-    MAX_DATA = message.arg1;
+    int remoteMaxData = message.arg1 > 0 ? message.arg1 : localMaxData;
+    MAX_DATA = isTcp ? Math.min(remoteMaxData, AdbProtocol.CONNECT_MAXDATA_TCP) : Math.min(remoteMaxData, AdbProtocol.CONNECT_MAXDATA);
     // 启动后台进程
     handleInThread.setPriority(Thread.MAX_PRIORITY);
     handleInThread.start();
@@ -94,22 +97,29 @@ public class Adb {
   public void pushFile(InputStream file, String remotePath, MyInterface.MyFunctionInt handleProcess) throws Exception {
     // 打开链接
     BufferStream bufferStream = open("sync:", false);
-    // 发送信令，建立push通道
+    // 发送信令，建立push通道（头部与路径合并为一次写入）
     String sendString = remotePath + ",33206";
     byte[] bytes = sendString.getBytes();
-    bufferStream.write(AdbProtocol.generateSyncHeader("SEND", sendString.length()));
-    bufferStream.write(ByteBuffer.wrap(bytes));
-    // 发送文件
-    byte[] byteArray = new byte[10240 - 8];
-    int hasSendLen = 0;
-    int allNeedSendLen = file.available();
+    ByteBuffer sendPacket = ByteBuffer.allocate(8 + bytes.length);
+    sendPacket.put(AdbProtocol.generateSyncHeader("SEND", bytes.length));
+    sendPacket.put(bytes);
+    sendPacket.flip();
+    bufferStream.write(sendPacket);
+    // 发送文件：sync 协议单块最大 64KB，同时不超过 ADB 单包上限
+    int chunkSize = Math.max(1024, Math.min(64 * 1024, MAX_DATA - 128));
+    byte[] byteArray = new byte[chunkSize];
+    long hasSendLen = 0;
+    long allNeedSendLen = file.available();
     int lastProcess = 0;
     int len = file.read(byteArray, 0, byteArray.length);
     do {
-      bufferStream.write(AdbProtocol.generateSyncHeader("DATA", len));
-      bufferStream.write(ByteBuffer.wrap(byteArray, 0, len));
+      ByteBuffer dataPacket = ByteBuffer.allocate(8 + len);
+      dataPacket.put(AdbProtocol.generateSyncHeader("DATA", len));
+      dataPacket.put(byteArray, 0, len);
+      dataPacket.flip();
+      bufferStream.write(dataPacket);
       hasSendLen += len;
-      int newProcess = (int) (((float) hasSendLen / allNeedSendLen) * 100);
+      int newProcess = allNeedSendLen > 0 ? (int) (((double) hasSendLen / allNeedSendLen) * 100) : 100;
       if (newProcess != lastProcess) {
         lastProcess = newProcess;
         if (handleProcess != null) handleProcess.run(lastProcess);
@@ -131,8 +141,11 @@ public class Adb {
   public void pullFile(String remotePath, java.io.OutputStream out, MyInterface.MyFunctionInt handleProcess) throws Exception {
     BufferStream bufferStream = open("sync:", false);
     byte[] pathBytes = (remotePath + "\0").getBytes("UTF-8");
-    bufferStream.write(AdbProtocol.generateSyncHeader("RECV", pathBytes.length));
-    bufferStream.write(ByteBuffer.wrap(pathBytes));
+    ByteBuffer recvPacket = ByteBuffer.allocate(8 + pathBytes.length);
+    recvPacket.put(AdbProtocol.generateSyncHeader("RECV", pathBytes.length));
+    recvPacket.put(pathBytes);
+    recvPacket.flip();
+    bufferStream.write(recvPacket);
     long total = 0;
     int lastProcess = 0;
     byte[] header = new byte[8];

@@ -22,12 +22,18 @@ public class AdbProtocol {
   public static final int CONNECT_VERSION = 0x01000000;
   // 最大数据大小一般为1024*1024，此处设置为15*1024，是因为有些设备USB仅支持最大16*1024，所以如果ADB使用了过大的数据，会导致USB无法传输，丢失数据，所以限制ADB协议最大为15k
   // 旧版本的adb服务端硬编码maxdata=4096，若设备实在太老，可尝试将此处修改为4096
+  // USB 仍按 15KB 限制（部分 USB 设备最大只支持 16KB）；网络 ADB 可用官方常用的 1MB
   public static final int CONNECT_MAXDATA = 15 * 1024;
+  public static final int CONNECT_MAXDATA_TCP = 1024 * 1024;
 
   public static final byte[] CONNECT_PAYLOAD = "host::\0".getBytes();
 
   public static ByteBuffer generateConnect() {
-    return generateMessage(CMD_CNXN, CONNECT_VERSION, CONNECT_MAXDATA, CONNECT_PAYLOAD);
+    return generateConnect(CONNECT_MAXDATA);
+  }
+
+  public static ByteBuffer generateConnect(int maxData) {
+    return generateMessage(CMD_CNXN, CONNECT_VERSION, maxData, CONNECT_PAYLOAD);
   }
 
   public static ByteBuffer generateAuth(int type, byte[] data) {
