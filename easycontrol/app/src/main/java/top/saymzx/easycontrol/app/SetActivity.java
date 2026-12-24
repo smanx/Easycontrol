@@ -2,6 +2,7 @@ package top.saymzx.easycontrol.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -18,6 +19,8 @@ import java.util.Date;
 import java.util.Locale;
 
 import top.saymzx.easycontrol.app.databinding.ActivitySetBinding;
+import top.saymzx.easycontrol.app.databinding.DialogCacheManagerBinding;
+import top.saymzx.easycontrol.app.databinding.ItemCacheApkBinding;
 import top.saymzx.easycontrol.app.databinding.ItemSettingRowBinding;
 import android.widget.Switch;
 import android.widget.Spinner;
@@ -28,6 +31,8 @@ import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.helper.CacheManager;
+import top.saymzx.easycontrol.app.helper.LocalApkInstaller;
 import top.saymzx.easycontrol.app.helper.PerfHudItems;
 
 public class SetActivity extends Activity {
@@ -36,6 +41,11 @@ public class SetActivity extends Activity {
   private ActivitySetBinding activitySetBinding;
   // 待导出的 JSON（用户选好保存位置后写入）
   private String pendingExportJson = null;
+  // 缓存列表弹窗
+  private AlertDialog cacheDialog = null;
+  private DialogCacheManagerBinding cacheBinding = null;
+  // 从缓存列表发起的本机安装：安装成功才删除该 APK，取消/失败保留
+  private java.io.File pendingInstallLocalFile = null;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -44,6 +54,10 @@ public class SetActivity extends Activity {
     ViewTools.setLocale(this);
     activitySetBinding = ActivitySetBinding.inflate(this.getLayoutInflater());
     setContentView(activitySetBinding.getRoot());
+    if (savedInstanceState != null) {
+      String pendingPath = savedInstanceState.getString("pending_install_local_file");
+      if (pendingPath != null) pendingInstallLocalFile = new java.io.File(pendingPath);
+    }
     // 设置页面
     drawUi();
     setButtonListener();
@@ -66,6 +80,10 @@ public class SetActivity extends Activity {
         Toast.makeText(this, getString(R.string.toast_change_locale), Toast.LENGTH_SHORT).show();
         recreate(); // 立即重建当前界面应用新语言，无需重启 APP
       });
+    // 检测并清理本机缓存（主要是“安装到本机”暂存的 APK）
+    addRow(activitySetBinding.setOther, R.drawable.ashbin,
+      R.color.color4, R.color.onColor4, getString(R.string.set_cache_title), getString(R.string.set_cache_detail), null,
+      v -> showCacheDialog());
     // 性能信息 HUD
     addSwitchRow(activitySetBinding.setHud, R.drawable.bars,
       getString(R.string.set_perf_hud), getString(R.string.set_perf_hud_detail),
@@ -270,6 +288,145 @@ public class SetActivity extends Activity {
       .show();
   }
 
+  // 分析本机缓存大小与来源，并支持一键清除
+  private void showCacheDialog() {
+    final Dialog loading = ViewTools.createLoading(this).second;
+    loading.show();
+    new Thread(() -> {
+      final CacheManager.CacheStats stats = CacheManager.scan(this.getApplicationContext());
+      runOnUiThread(() -> {
+        loading.cancel();
+        if (isFinishing() || isDestroyed()) return;
+        showCacheResultDialog(stats);
+      });
+    }, "cache-scan").start();
+  }
+
+  private void showCacheResultDialog(CacheManager.CacheStats stats) {
+    cacheBinding = DialogCacheManagerBinding.inflate(getLayoutInflater());
+    renderCacheDialog(stats);
+    cacheDialog = new AlertDialog.Builder(this)
+      .setTitle(R.string.cache_dialog_title)
+      .setView(cacheBinding.getRoot())
+      .setPositiveButton(R.string.cache_dialog_clear, (d, w) -> clearCache())
+      .setNegativeButton(android.R.string.cancel, null)
+      .setOnDismissListener(d -> {
+        cacheDialog = null;
+        cacheBinding = null;
+      })
+      .create();
+    cacheDialog.show();
+  }
+
+  // 渲染缓存弹窗：APK 暂存列表支持单条安装/删除，其他缓存显示汇总
+  private void renderCacheDialog(CacheManager.CacheStats stats) {
+    if (cacheBinding == null) return;
+    cacheBinding.cacheTotal.setText(getString(R.string.cache_total,
+      CacheManager.formatSize(stats.totalBytes())));
+    cacheBinding.cacheApkHeader.setText(getString(R.string.cache_apk_section,
+      CacheManager.formatSize(stats.exportedApkBytes), stats.exportedApkCount));
+    cacheBinding.cacheApkList.removeAllViews();
+    if (stats.exportedApkFiles.isEmpty()) {
+      cacheBinding.cacheApkEmpty.setVisibility(View.VISIBLE);
+    } else {
+      cacheBinding.cacheApkEmpty.setVisibility(View.GONE);
+      for (java.io.File file : stats.exportedApkFiles) {
+        ItemCacheApkBinding row = ItemCacheApkBinding.inflate(getLayoutInflater(),
+          cacheBinding.cacheApkList, false);
+        row.apkName.setText(resolveApkLabel(file));
+        row.apkDetail.setText(file.getName() + " · " + CacheManager.formatSize(CacheManager.sizeOf(file)));
+        row.getRoot().setOnClickListener(v -> installCachedApk(file));
+        row.buttonInstall.setOnClickListener(v -> installCachedApk(file));
+        row.buttonDelete.setOnClickListener(v -> deleteCachedApk(file));
+        cacheBinding.cacheApkList.addView(row.getRoot());
+      }
+    }
+    cacheBinding.cacheOther.setText(
+      getString(R.string.cache_internal_item, CacheManager.formatSize(stats.internalCacheBytes)) + "\n"
+        + getString(R.string.cache_external_item, CacheManager.formatSize(stats.externalCacheBytes)) + "\n"
+        + getString(R.string.cache_transfer_item));
+    cacheBinding.cacheHint.setText(R.string.cache_hint);
+  }
+
+  // 缓存 APK 显示应用名（文件名格式：包名.apk），失败时退回包名
+  private String resolveApkLabel(java.io.File file) {
+    String name = file.getName();
+    String pkg = name.endsWith(".apk") ? name.substring(0, name.length() - 4) : name;
+    try {
+      android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
+      CharSequence label = getPackageManager().getApplicationLabel(info);
+      if (label != null && label.length() > 0) return label.toString();
+    } catch (Exception ignored) {
+    }
+    return pkg;
+  }
+
+  // 从缓存列表重新发起本机安装
+  private void installCachedApk(java.io.File file) {
+    if (file == null || !file.exists()) {
+      Toast.makeText(this, R.string.cache_apk_install_missing, Toast.LENGTH_SHORT).show();
+      refreshCacheDialog();
+      return;
+    }
+    pendingInstallLocalFile = file;
+    if (LocalApkInstaller.install(this, file)) {
+      Toast.makeText(this, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
+    } else {
+      pendingInstallLocalFile = null;
+      Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  // 单独删除一个缓存 APK
+  private void deleteCachedApk(java.io.File file) {
+    if (file == null) return;
+    final String fileName = file.getName();
+    new Thread(() -> {
+      final boolean ok = CacheManager.delete(file);
+      runOnUiThread(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        Toast.makeText(this, ok ? getString(R.string.cache_apk_deleted, fileName)
+          : getString(R.string.cache_apk_delete_fail), Toast.LENGTH_SHORT).show();
+        if (ok) refreshCacheDialog();
+      });
+    }, "cache-delete").start();
+  }
+
+  // 重新扫描并刷新当前缓存列表弹窗
+  private void refreshCacheDialog() {
+    if (cacheDialog == null || !cacheDialog.isShowing()) return;
+    new Thread(() -> {
+      final CacheManager.CacheStats stats = CacheManager.scan(this.getApplicationContext());
+      runOnUiThread(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        if (cacheDialog != null && cacheDialog.isShowing()) renderCacheDialog(stats);
+      });
+    }, "cache-refresh").start();
+  }
+
+  private void clearCache() {
+    new Thread(() -> {
+      final long cleared = CacheManager.clear(this.getApplicationContext());
+      runOnUiThread(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        if (cleared > 0) {
+          Toast.makeText(this, getString(R.string.cache_clear_success,
+            CacheManager.formatSize(cleared)), Toast.LENGTH_SHORT).show();
+        } else {
+          Toast.makeText(this, R.string.cache_clear_nothing, Toast.LENGTH_SHORT).show();
+        }
+      });
+    }, "cache-clear").start();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle outState) {
+    super.onSaveInstanceState(outState);
+    if (pendingInstallLocalFile != null) {
+      outState.putString("pending_install_local_file", pendingInstallLocalFile.getAbsolutePath());
+    }
+  }
+
   // 设置按钮监听
   private void setButtonListener() {
     activitySetBinding.backButton.setOnClickListener(v -> finish());
@@ -402,6 +559,19 @@ public class SetActivity extends Activity {
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
+    // 缓存列表 / 安装到本机：只有明确安装成功才删除暂存 APK，取消/失败/未回调一律保留
+    if (requestCode == LocalApkInstaller.REQUEST_INSTALL_LOCAL) {
+      java.io.File file = pendingInstallLocalFile;
+      pendingInstallLocalFile = null;
+      if (file != null && LocalApkInstaller.isSuccess(resultCode, data)) {
+        CacheManager.delete(file);
+        Toast.makeText(this, R.string.toast_install_local_cleaned, Toast.LENGTH_SHORT).show();
+        refreshCacheDialog();
+      } else {
+        Toast.makeText(this, R.string.toast_install_local_kept, Toast.LENGTH_SHORT).show();
+      }
+      return;
+    }
     if (requestCode == REQUEST_EXPORT_FILE) {
       if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingExportJson != null) {
         Uri uri = data.getData();

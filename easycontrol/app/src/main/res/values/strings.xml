@@ -264,4 +264,27 @@
   <string name="install_from_local_app">从本机应用选择</string>
   <string name="toast_local_apps_empty">没有可安装的本机应用</string>
 
+  <!-- 缓存检测与清理 -->
+  <string name="set_cache_title">检测缓存大小</string>
+  <string name="set_cache_detail">分析缓存占用来源，支持一键清除缓存</string>
+  <string name="cache_dialog_title">缓存占用分析</string>
+  <string name="cache_total">缓存总占用：%1$s</string>
+  <string name="cache_hint">说明：缓存主要来自“安装到本机”时从被控端拉取的 APK；安装成功后会从缓存自动删除，取消或未完成安装则继续保留；清除缓存不会影响设备列表、配置和投屏功能。</string>
+  <string name="cache_dialog_clear">一键清除缓存</string>
+  <string name="cache_clear_success">已清除缓存：%1$s</string>
+  <string name="cache_clear_nothing">当前没有可清除的缓存</string>
+  <string name="cache_apk_section">安装到本机的 APK 暂存：%1$s（%2$d 个）</string>
+  <string name="cache_apk_empty">暂无 APK 暂存</string>
+  <string name="cache_other_section">其他缓存</string>
+  <string name="cache_internal_item">应用内部缓存：%1$s</string>
+  <string name="cache_external_item">应用外部缓存：%1$s</string>
+  <string name="cache_transfer_item">投屏 / 文件传输：无持久缓存（流式处理）</string>
+  <string name="cache_apk_install">安装</string>
+  <string name="cache_apk_delete">删除</string>
+  <string name="cache_apk_deleted">已删除：%1$s</string>
+  <string name="cache_apk_delete_fail">删除失败</string>
+  <string name="cache_apk_install_missing">安装包不存在，已刷新列表</string>
+  <string name="toast_install_local_cleaned">安装完成，已自动删除安装包</string>
+  <string name="toast_install_local_kept">未完成安装，安装包已保留</string>
+
 </resources>

@@ -30,6 +30,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.AppStore;
+import top.saymzx.easycontrol.app.helper.LocalApkInstaller;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 
@@ -45,6 +46,8 @@ public class CastActivity extends Activity {
   private final Map<String, String> nameOfPkg = new HashMap<>();
   private boolean appsLoaded = false;
   private static final int REQUEST_INSTALL_APK = 1003;
+  // 本机安装暂存 APK：安装成功才删除，取消/失败保留
+  private java.io.File pendingInstallLocalFile = null;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -53,6 +56,10 @@ public class CastActivity extends Activity {
     ViewTools.setLocale(this);
     binding = ActivityCastBinding.inflate(getLayoutInflater());
     setContentView(binding.getRoot());
+    if (savedInstanceState != null) {
+      String pendingPath = savedInstanceState.getString("pending_install_local_file");
+      if (pendingPath != null) pendingInstallLocalFile = new java.io.File(pendingPath);
+    }
     // 进入页面不让搜索框自动聚焦、不弹输入法
     binding.getRoot().requestFocus();
     String uuid = getIntent().getStringExtra("uuid");
@@ -289,23 +296,22 @@ public class CastActivity extends Activity {
     }
   }
 
-  // 触发本机系统安装（通过 FileProvider 分享 APK）
+  // 触发本机系统安装（通过 FileProvider 分享 APK）；安装结果返回后由 onActivityResult 处理
   private void installLocalApk(java.io.File apkFile) {
-    try {
-      android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(this,
-        getPackageName() + ".fileprovider", apkFile);
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setDataAndType(uri, "application/vnd.android.package-archive");
-      intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-      if (intent.resolveActivity(getPackageManager()) == null) {
-        Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
-        return;
-      }
-      startActivity(intent);
+    pendingInstallLocalFile = apkFile;
+    if (LocalApkInstaller.install(this, apkFile)) {
       Toast.makeText(this, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
-    } catch (Exception e) {
+    } else {
+      pendingInstallLocalFile = null;
       Toast.makeText(this, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle outState) {
+    super.onSaveInstanceState(outState);
+    if (pendingInstallLocalFile != null) {
+      outState.putString("pending_install_local_file", pendingInstallLocalFile.getAbsolutePath());
     }
   }
 
@@ -356,6 +362,18 @@ public class CastActivity extends Activity {
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
+    // 本机安装结果：只有明确成功才删除暂存的 APK，取消/失败/未回调一律保留
+    if (requestCode == LocalApkInstaller.REQUEST_INSTALL_LOCAL) {
+      java.io.File file = pendingInstallLocalFile;
+      pendingInstallLocalFile = null;
+      if (file != null && LocalApkInstaller.isSuccess(resultCode, data)) {
+        top.saymzx.easycontrol.app.helper.CacheManager.delete(file);
+        Toast.makeText(this, R.string.toast_install_local_cleaned, Toast.LENGTH_SHORT).show();
+      } else {
+        Toast.makeText(this, R.string.toast_install_local_kept, Toast.LENGTH_SHORT).show();
+      }
+      return;
+    }
     // 从文件选择 APK 安装到目标设备
     if (requestCode == REQUEST_INSTALL_APK) {
       if (resultCode != RESULT_OK || data == null || data.getData() == null) return;

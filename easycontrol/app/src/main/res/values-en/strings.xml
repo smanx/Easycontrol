@@ -263,4 +263,27 @@
   <string name="install_from_local_app">Choose from installed apps</string>
   <string name="toast_local_apps_empty">No local apps available</string>
 
+  <!-- Cache detection and cleanup -->
+  <string name="set_cache_title">Check cache size</string>
+  <string name="set_cache_detail">Analyze cache sources and clear cache with one tap</string>
+  <string name="cache_dialog_title">Cache usage</string>
+  <string name="cache_total">Total cache: %1$s</string>
+  <string name="cache_hint">Note: Cache mainly comes from APKs pulled when using "Install on this device"; a successfully installed APK is removed automatically, while canceled or incomplete installs keep the APK. Clearing cache does not affect device list, settings, or casting.</string>
+  <string name="cache_dialog_clear">Clear cache</string>
+  <string name="cache_clear_success">Cache cleared: %1$s</string>
+  <string name="cache_clear_nothing">No cache to clear</string>
+  <string name="cache_apk_section">APK cache for "Install on this device": %1$s (%2$d)</string>
+  <string name="cache_apk_empty">No cached APK</string>
+  <string name="cache_other_section">Other cache</string>
+  <string name="cache_internal_item">Internal app cache: %1$s</string>
+  <string name="cache_external_item">External app cache: %1$s</string>
+  <string name="cache_transfer_item">Casting / file transfer: no persistent cache (streamed)</string>
+  <string name="cache_apk_install">Install</string>
+  <string name="cache_apk_delete">Delete</string>
+  <string name="cache_apk_deleted">Deleted: %1$s</string>
+  <string name="cache_apk_delete_fail">Delete failed</string>
+  <string name="cache_apk_install_missing">APK not found; list refreshed</string>
+  <string name="toast_install_local_cleaned">Installed; APK removed from cache</string>
+  <string name="toast_install_local_kept">Install not completed; APK kept in cache</string>
+
 </resources>
