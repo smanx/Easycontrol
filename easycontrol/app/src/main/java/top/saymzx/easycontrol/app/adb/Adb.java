@@ -30,12 +30,16 @@ public class Adb {
   private final Thread handleInThread = new Thread(this::handleIn);
 
   public Adb(String address,int port, AdbKeyPair keyPair) throws Exception {
-    this(address, port, keyPair, 0);
+    this(address, port, keyPair, 0, 0);
   }
 
   public Adb(String address, int port, AdbKeyPair keyPair, int maxData) throws Exception {
+    this(address, port, keyPair, maxData, 0);
+  }
+
+  public Adb(String address, int port, AdbKeyPair keyPair, int maxData, int socketBufferSize) throws Exception {
     this.requestedMaxData = maxData;
-    channel = new TcpChannel(address, port);
+    channel = new TcpChannel(address, port, socketBufferSize);
     connect(keyPair);
   }
 

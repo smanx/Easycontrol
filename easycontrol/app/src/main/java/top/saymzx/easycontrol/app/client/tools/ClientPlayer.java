@@ -41,7 +41,8 @@ public class ClientPlayer {
           stream.writeControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(pkg));
         }
       }
-      Surface surface = new Surface(controller.getTextureView().getSurfaceTexture());
+      Surface surface = controller.getCurrentSurface();
+      if (surface == null || !surface.isValid()) throw new Exception("surface not ready");
       // 虚拟屏模式必须传 turnScreenOff=false：否则 ScrcpyPlayer 构造末尾会按 lightOffOnConnect(=1)
       // 再发 SET_DISPLAY_POWER(false) 把刚点亮的虚拟屏关掉，且 server cleanUp 退出时执行
       // powerOffScreen 关闭主屏、触发系统 Dozing —— 这是单应用投屏白屏的根因。
@@ -49,6 +50,7 @@ public class ClientPlayer {
       boolean turnScreenOff = controller.getDevice().lightOffOnConnect && isMirror;
       scrcpyPlayer = new ScrcpyPlayer(stream, surface, controller.getDevice().isAudio, uuid,
         turnScreenOff);
+      controller.setClientPlayer(this);
       // 单应用 START_APP 已在上面、readFrame 之前发出（避免构造阻塞导致应用无法启动）。
     } catch (Exception e) {
       PublicTools.logToast("player", "scrcpy: " + e.getMessage(), false);
@@ -59,6 +61,14 @@ public class ClientPlayer {
   // 无缝切换 APP：在已有 scrcpy 控制通道上发送 START_APP（不重建数据流）
   public void sendControl(ByteBuffer data) {
     if (scrcpyPlayer != null) scrcpyPlayer.sendControl(data);
+  }
+
+  public void updateSurface(Surface surface) {
+    if (scrcpyPlayer != null) scrcpyPlayer.setSurface(surface);
+  }
+
+  public void onSurfaceDestroyed() {
+    if (scrcpyPlayer != null) scrcpyPlayer.onSurfaceDestroyed();
   }
 
   public void close() {

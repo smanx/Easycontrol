@@ -5,7 +5,6 @@ import static android.content.ClipDescription.MIMETYPE_TEXT_PLAIN;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.Intent;
-import android.graphics.SurfaceTexture;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -14,7 +13,9 @@ import android.provider.Settings;
 import android.util.Pair;
 import android.view.Display;
 import android.view.MotionEvent;
-import android.view.TextureView;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -40,14 +41,17 @@ import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
-public class ClientController implements TextureView.SurfaceTextureListener {
+public class ClientController implements SurfaceHolder.Callback {
   private final Device device;
   // 导航条显示状态：全屏/小窗切换时共享同一份运行时状态，避免被连接配置重置
   private boolean navBarShown = true;
   private final ClientStream clientStream;
   private final MyInterface.MyFunction handle;
-  private final TextureView textureView = new TextureView(AppData.applicationContext);
-  private SurfaceTexture surfaceTexture;
+  // 视频渲染使用 SurfaceView 直出 SurfaceFlinger，避免 TextureView 经 HWUI 合成的额外延迟
+  private final SurfaceView surfaceView = new SurfaceView(AppData.applicationContext);
+  private Surface currentSurface;
+  private volatile ClientPlayer clientPlayer;
+  private volatile boolean playerStarting = false;
   // 投屏性能信息（FPS/速率/分辨率），由全屏/小窗的 HUD 订阅显示
   private long fpsFrameCount = 0;
   private long fpsLastTime = 0;
@@ -108,7 +112,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     touchHandler = new Handler(touchThread.getLooper());
     clipboardThread.start();
     clipboardHandler = new Handler(clipboardThread.getLooper());
-    textureView.setSurfaceTextureListener(this);
+    surfaceView.getHolder().addCallback(this);
     setTouchListener();
     // 启动子服务
     mainHandler.post(this::otherService);
@@ -243,8 +247,30 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     this.fullView = fullView;
   }
 
-  public TextureView getTextureView() {
-    return textureView;
+  public SurfaceView getTextureView() {
+    return surfaceView;
+  }
+
+  public Surface getCurrentSurface() {
+    return currentSurface;
+  }
+
+  public void setClientPlayer(ClientPlayer player) {
+    clientPlayer = player;
+  }
+
+  public synchronized void onVideoFrameRendered() {
+    // 每渲染一帧统计一次 FPS（由解码输出回调驱动，替代 TextureView 回调）
+    fpsFrameCount++;
+    long now = System.currentTimeMillis();
+    if (fpsLastTime == 0) fpsLastTime = now;
+    long elapsed = now - fpsLastTime;
+    if (elapsed >= 1000) {
+      lastFps = (int) (fpsFrameCount * 1000 / elapsed);
+      fpsFrameCount = 0;
+      fpsLastTime = now;
+      AppData.uiHandler.post(this::updatePerfText);
+    }
   }
 
   public Device getDevice() {
@@ -372,7 +398,6 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     touchThread.quitSafely();
     mainThread.quitSafely();
     if (perfHudRef != null) perfHudRef.clear();
-    if (surfaceTexture != null) surfaceTexture.release();
   }
 
   private static final int minLength = PublicTools.dp2px(200f);
@@ -414,10 +439,10 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     AppData.uiHandler.post(() -> {
       smallWindowSize = new Pair<>(finalWidth, finalHeight);
       surfaceSize = smallWindowSize;
-      ViewGroup.LayoutParams layoutParams = textureView.getLayoutParams();
+      ViewGroup.LayoutParams layoutParams = surfaceView.getLayoutParams();
       layoutParams.width = finalWidth;
       layoutParams.height = finalHeight;
-      textureView.setLayoutParams(layoutParams);
+      surfaceView.setLayoutParams(layoutParams);
     });
   }
 
@@ -466,10 +491,10 @@ public class ClientController implements TextureView.SurfaceTextureListener {
       // 竖向最大不会超出
     else surfaceSize = new Pair<>(videoSize.first * maxSize.second / videoSize.second, maxSize.second);
     // 更新大小
-    ViewGroup.LayoutParams layoutParams = textureView.getLayoutParams();
+    ViewGroup.LayoutParams layoutParams = surfaceView.getLayoutParams();
     layoutParams.width = surfaceSize.first;
     layoutParams.height = surfaceSize.second;
-    textureView.setLayoutParams(layoutParams);
+    surfaceView.setLayoutParams(layoutParams);
   }
 
   // 检查画面是否超出
@@ -481,7 +506,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 设置视频区域触摸监听
   @SuppressLint("ClickableViewAccessibility")
   private void setTouchListener() {
-    textureView.setOnTouchListener((view, event) -> {
+    surfaceView.setOnTouchListener((view, event) -> {
       if (surfaceSize == null) return true;
       int action = event.getActionMasked();
       if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -496,11 +521,11 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 用屏幕绝对坐标并夹到 [0,1]，避开覆盖层 view 的 padding/rotation 造成的坐标偏差；
   // 这样点击三点所在区域就等价于点击被控端画面的同一位置（如左上角的返回）。
   public void forwardClick(float rawX, float rawY) {
-    if (surfaceSize == null || textureView.getWidth() <= 0 || textureView.getHeight() <= 0) return;
+    if (surfaceSize == null || surfaceView.getWidth() <= 0 || surfaceView.getHeight() <= 0) return;
     int[] loc = new int[2];
-    textureView.getLocationOnScreen(loc);
-    float x = (rawX - loc[0]) / textureView.getWidth();
-    float y = (rawY - loc[1]) / textureView.getHeight();
+    surfaceView.getLocationOnScreen(loc);
+    float x = (rawX - loc[0]) / surfaceView.getWidth();
+    float y = (rawY - loc[1]) / surfaceView.getHeight();
     x = Math.max(0f, Math.min(1f, x));
     y = Math.max(0f, Math.min(1f, y));
     sendTouch(MotionEvent.ACTION_DOWN, 0, x, y);
@@ -564,39 +589,48 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     clientStream.runShell(cmd);
   }
 
-  @Override
-  public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
-    // 初始化
-    if (this.surfaceTexture == null) {
-      this.surfaceTexture = surfaceTexture;
-      // handle.run() 会同步创建 ClientPlayer/ScrcpyPlayer，其构造函数读第一帧视频数据可能阻塞，
-      // 不能在主线程(ANR)也不能在 mainHandler(会堵住菜单/触摸/心跳共用的动作队列)。用独立线程隔离。
-      new Thread(handle::run, "easycontrol-player-init").start();
-    } else textureView.setSurfaceTexture(this.surfaceTexture);
-  }
-
-  @Override
-  public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
-  }
-
-  @Override
-  public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surfaceTexture) {
-    return false;
-  }
-
-  @Override
-  public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surfaceTexture) {
-    // 每渲染一帧统计一次 FPS（用当前显示帧率反映流畅度）
-    fpsFrameCount++;
-    long now = System.currentTimeMillis();
-    if (fpsLastTime == 0) fpsLastTime = now;
-    long elapsed = now - fpsLastTime;
-    if (elapsed >= 1000) {
-      lastFps = (int) (fpsFrameCount * 1000 / elapsed);
-      fpsFrameCount = 0;
-      fpsLastTime = now;
-      updatePerfText();
+  private void ensurePlayerInit() {
+    if (closed) return;
+    Surface s = currentSurface;
+    if (s == null || !s.isValid()) return;
+    if (clientPlayer != null) {
+      clientPlayer.updateSurface(s);
+      return;
     }
+    if (playerStarting) return;
+    playerStarting = true;
+    // handle.run() 会创建 ClientPlayer/ScrcpyPlayer，可能阻塞读第一帧，不能放主线程
+    new Thread(() -> {
+      try {
+        handle.run();
+      } finally {
+        playerStarting = false;
+      }
+    }, "easycontrol-player-init").start();
+  }
+
+  @Override
+  public void surfaceCreated(@NonNull SurfaceHolder holder) {
+    if (closed) return;
+    currentSurface = holder.getSurface();
+    ensurePlayerInit();
+  }
+
+  @Override
+  public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+    if (closed) return;
+    Surface s = holder.getSurface();
+    if (s != null && s.isValid()) {
+      currentSurface = s;
+      if (clientPlayer != null) clientPlayer.updateSurface(s);
+    }
+  }
+
+  @Override
+  public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+    currentSurface = null;
+    ClientPlayer cp = clientPlayer;
+    if (cp != null) cp.onSurfaceDestroyed();
   }
 
   // 远端性能采集循环：每 3 秒检查一次，仅当 HUD 开启且勾选了对应项时才执行 shell

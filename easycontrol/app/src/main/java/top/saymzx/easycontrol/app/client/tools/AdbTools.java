@@ -17,7 +17,9 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 public class AdbTools {
   private static final HashMap<String, Adb> allAdbConnect = new HashMap<>();
   // 投屏串流使用的 ADB 单包上限：比文件传输的 1MB 小，避免一次灌入多帧削弱流控、增加画面/音频缓冲延迟
-  public static final int CAST_ADB_MAX_DATA = 64 * 1024;
+  public static final int CAST_ADB_MAX_DATA = 32 * 1024;
+  // 投屏 TCP 连接使用较小收发缓冲，减少内核层缓冲带来的额外排队延迟（文件传输仍用 512KB）
+  public static final int CAST_TCP_BUFFER = 64 * 1024;
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 
@@ -40,8 +42,12 @@ public class AdbTools {
 
   // maxData：TCP ADB 声明的最大包大小；0=默认（文件传输用 1MB；投屏应传 CAST_ADB_MAX_DATA）
   public static Adb newAdb(Device device, int maxData) throws Exception {
+    return newAdb(device, maxData, 0);
+  }
+
+  public static Adb newAdb(Device device, int maxData, int socketBufferSize) throws Exception {
     if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
-    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData);
+    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData, socketBufferSize);
   }
 
   public static void runOnceCmd(Device device, String cmd, MyInterface.MyFunctionBoolean handle) {

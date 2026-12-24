@@ -10,17 +10,26 @@ public final class VideoStats {
   private static volatile String codecName = "";      // 解码器名称
   private static volatile boolean hardware = true;    // 是否硬解
   private static volatile String codec = "H264";      // 视频格式 H264/H265
-  private static volatile long decodeLatencyUs = 0;   // 解码耗时（滑动平均，微秒）
+  private static volatile long decodeLatencyUs = 0;   // 解码耗时（滑动窗口均值，微秒）
   private static volatile long droppedFrames = 0;     // 主动丢弃的显示帧数（只渲染最新帧机制）
   private static volatile long decodeErrors = 0;      // MediaCodec 解码错误次数
 
-  public static void reset() {
+  // 最近若干帧的解码耗时样本。用固定窗口均值并剔除单个最大值，避免偶发卡顿
+  // （如静止后补发的陈旧帧）把显示值长时间拉高；同时保留对真实持续高耗时的反映。
+  private static final int SAMPLE_WINDOW = 16;
+  private static final long[] samples = new long[SAMPLE_WINDOW];
+  private static int sampleCount = 0;
+  private static int sampleIndex = 0;
+
+  public static synchronized void reset() {
     codecName = "";
     hardware = true;
     codec = "H264";
     decodeLatencyUs = 0;
     droppedFrames = 0;
     decodeErrors = 0;
+    sampleCount = 0;
+    sampleIndex = 0;
   }
 
   public static void setDecoder(String name, boolean hw, String videoCodec) {
@@ -29,10 +38,20 @@ public final class VideoStats {
     codec = videoCodec;
   }
 
-  // 用耗时样本更新滑动平均（简单 EMA）
-  public static void addDecodeSample(long latencyUs) {
-    long cur = decodeLatencyUs;
-    decodeLatencyUs = cur == 0 ? latencyUs : (cur * 4 + latencyUs) / 5;
+  // 记录一帧解码耗时样本并重算滑动窗口均值
+  public static synchronized void addDecodeSample(long latencyUs) {
+    samples[sampleIndex] = latencyUs;
+    sampleIndex = (sampleIndex + 1) % SAMPLE_WINDOW;
+    if (sampleCount < SAMPLE_WINDOW) sampleCount++;
+    long sum = 0;
+    long max = Long.MIN_VALUE;
+    for (int i = 0; i < sampleCount; i++) {
+      long v = samples[i];
+      sum += v;
+      if (v > max) max = v;
+    }
+    if (sampleCount > 2) decodeLatencyUs = (sum - max) / (sampleCount - 1);
+    else decodeLatencyUs = sum / sampleCount;
   }
 
   public static void addDroppedFrame() { droppedFrames++; }

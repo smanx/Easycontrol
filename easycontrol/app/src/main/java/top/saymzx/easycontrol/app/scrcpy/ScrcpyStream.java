@@ -60,7 +60,7 @@ public class ScrcpyStream {
     // 若用 connectADB 的共享连接，关一个实例的 serverShell/stream 会让其他实例的流一并被判定断开。
     Adb tmpAdb = null;
     try {
-      tmpAdb = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
+      tmpAdb = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
     } catch (Exception ignored) {
     }
     ownAdb = tmpAdb != null;
@@ -68,7 +68,7 @@ public class ScrcpyStream {
     // 控制通道独立连接：失败则回退到实例 adb，保证功能可用（只是没有分离收益）
     Adb tmpControl = null;
     try {
-      tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
+      tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
     } catch (Exception ignored) {
     }
     controlAdb = tmpControl == null ? adb : tmpControl;
@@ -76,7 +76,7 @@ public class ScrcpyStream {
     Adb tmpAudio = null;
     if (withAudio) {
       try {
-        tmpAudio = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
+        tmpAudio = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
       } catch (Exception ignored) {
       }
     }
@@ -233,7 +233,7 @@ public class ScrcpyStream {
   // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界积压导致延迟累积。
   // video：约 1~2 帧（1080p 单帧通常 20~100KB）；audio(raw)：约 3 包 × 4096B（≈64ms 上限，
   // 配合 ScrcpyPlayer 的丢最老帧策略，把音频延迟钳制在低位）。control 不背压（传 0）。
-  private static final long VIDEO_HIGH_WATER = 128 * 1024L;
+  private static final long VIDEO_HIGH_WATER = 32 * 1024L;
   private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {

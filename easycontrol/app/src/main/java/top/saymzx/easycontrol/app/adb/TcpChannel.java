@@ -12,13 +12,19 @@ public class TcpChannel implements AdbChannel {
   private final OutputStream outputStream;
 
   public TcpChannel(String host, int port) throws IOException {
+    this(host, port, 0);
+  }
+
+  // socketBufferSize > 0 时使用指定 TCP 收发缓冲（投屏低延迟连接用小缓冲，文件传输用大缓冲）
+  public TcpChannel(String host, int port, int socketBufferSize) throws IOException {
     socket = new Socket(host, port);
     // 关闭 Nagle：触摸/控制是小包，Nagle 会等待 ACK 累积小包，带来最高 40ms 延迟。
     // 视频/音频/控制都走这条 TCP 连接，关闭后三路延迟都降低。
     socket.setTcpNoDelay(true);
     try {
-      socket.setSendBufferSize(512 * 1024);
-      socket.setReceiveBufferSize(512 * 1024);
+      int buf = socketBufferSize > 0 ? socketBufferSize : 512 * 1024;
+      socket.setSendBufferSize(buf);
+      socket.setReceiveBufferSize(buf);
     } catch (Exception ignored) {
     }
     inputStream = socket.getInputStream();

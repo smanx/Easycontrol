@@ -50,13 +50,15 @@ public class ScrcpyPlayer {
   private final Thread bitrateThread;
 
   private final Thread controlThread;
+  private Surface currentVideoSurface;
+  private boolean surfaceLost = false;
 
   // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
   // 容量 6 帧；超出拥塞阈值（队列 >=4 或最老帧等待 >120ms）时进入"丢到下一个关键帧"模式并请求 IDR，
   // 避免异常时画面延迟累积到数百毫秒。正常硬解下队列接近空，不会触发。
-  private static final int VIDEO_QUEUE_CAPACITY = 6;
-  private static final int VIDEO_QUEUE_CONGESTION_DEPTH = 4;
-  private static final long VIDEO_QUEUE_MAX_AGE_NS = 120_000_000L;
+  private static final int VIDEO_QUEUE_CAPACITY = 3;
+  private static final int VIDEO_QUEUE_CONGESTION_DEPTH = 2;
+  private static final long VIDEO_QUEUE_MAX_AGE_NS = 70_000_000L;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> videoFrameQueue =
     new java.util.concurrent.ArrayBlockingQueue<>(VIDEO_QUEUE_CAPACITY);
   // 视频帧/缓冲区复用池，避免每帧分配 byte[] 和 Frame 导致 GC 抖动
@@ -208,6 +210,7 @@ public class ScrcpyPlayer {
     this.withAudio = withAudio;
     this.uuid = uuid;
     this.turnScreenOff = turnScreenOff;
+    this.currentVideoSurface = videoSurface;
     this.currentWidth = stream.videoWidth;
     this.currentHeight = stream.videoHeight;
     playThread = new HandlerThread("scrcpy_play", Process.THREAD_PRIORITY_URGENT_DISPLAY);
@@ -219,6 +222,8 @@ public class ScrcpyPlayer {
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
+    ClientController frameController = Client.getClientController(uuid);
+    if (frameController != null) videoDecoder.setOnFrameRendered(frameController::onVideoFrameRendered);
     // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
     // textureView 的显示比例，保证画面长边完整、不裁切。
     // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
@@ -404,6 +409,21 @@ public class ScrcpyPlayer {
     } catch (Exception e) {
       if (!closed) PublicTools.logToast("scrcpy", "audio decode: " + e.getMessage(), false);
     }
+  }
+
+  // SurfaceView 的 Surface 变化：切换解码器输出 Surface 并请求关键帧刷新画面
+  public void setSurface(Surface newSurface) {
+    if (closed || newSurface == null || !newSurface.isValid()) return;
+    if (!surfaceLost && currentVideoSurface == newSurface) return;
+    currentVideoSurface = newSurface;
+    surfaceLost = false;
+    if (videoDecoder != null) videoDecoder.setSurface(newSurface);
+    sendControl(ScrcpyProtocol.resetVideo());
+  }
+
+  public void onSurfaceDestroyed() {
+    surfaceLost = true;
+    if (videoDecoder != null) videoDecoder.onSurfaceDestroyed();
   }
 
   // 创建并启动高优先级线程：串流线程对延迟敏感，系统繁忙时优先调度

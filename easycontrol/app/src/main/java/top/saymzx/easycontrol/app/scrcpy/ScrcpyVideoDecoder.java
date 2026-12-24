@@ -23,7 +23,10 @@ import top.saymzx.easycontrol.app.entity.AppData;
 public class ScrcpyVideoDecoder {
   private MediaCodec decodec;
   private final LinkedBlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
-  private final Surface surface;
+  private Surface surface;
+  // 保存最近一次 csd，Surface 销毁重建解码器时复用
+  private ByteBuffer csd0Copy;
+  private ByteBuffer csd1Copy;
   private final boolean h265;
   private final Handler playHandler;
   private int width;
@@ -32,27 +35,19 @@ public class ScrcpyVideoDecoder {
   // 记录不支持 KEY_LOW_LATENCY 的解码器，后续连接不再重复尝试失败配置
   private static final java.util.Set<String> LOW_LATENCY_UNSUPPORTED =
     java.util.concurrent.ConcurrentHashMap.newKeySet();
+  // 每渲染一帧回调（用于 FPS 统计，替代 TextureView.onSurfaceTextureUpdated）
+  private Runnable frameRenderedListener;
 
   // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，仅在性能 HUD 开启时记录，避免每帧 Map 操作与装箱
   private final Map<Long, Long> decodeStartTime = new ConcurrentHashMap<>();
   private volatile boolean trackDecodeTime = false;
-  // 只渲染最新帧：连续到达的输出帧只显示最后一帧，其余丢弃（解码已完成，丢显示帧不影响参考链）。
-  // 与"输入侧丢帧会破坏 H.264 参考链导致花屏"本质不同，这里丢弃的是解码后的显示缓冲。
-  private int pendingOutputIndex = -1;
-  private final Runnable renderLatest = () -> {
-    int idx;
-    synchronized (lock) {
-      idx = pendingOutputIndex;
-      pendingOutputIndex = -1;
-    }
-    MediaCodec codec = decodec;
-    if (idx >= 0 && codec != null) {
-      try {
-        codec.releaseOutputBuffer(idx, true);
-      } catch (IllegalStateException ignored) {
-      }
-    }
-  };
+  // 上一帧送入解码器的时刻，用于识别静止/断流后的陈旧输出样本（避免污染解码耗时统计）
+  private volatile long lastQueueInputNs = 0;
+  // 无新帧超过该间隔后补发的输出视为陈旧样本；35ms 可过滤静止时编码器 40~50ms
+  // 补发的重复帧（20~25fps），同时保留 30fps 以上正常滑动帧（30fps 帧间隔约 33ms）。
+  private static final long DECODE_IDLE_GAP_NS = 35_000_000L;
+  // 单帧输出耗时上限（正常硬解/软解都在几十毫秒内，超过视为跨静止期的陈旧样本）
+  private static final long DECODE_SAMPLE_MAX_NS = 500_000_000L;
   // 真实输出尺寸回调（MediaCodec 实际输出可能与 session meta 不一致，旋转时尤其明显）
   public interface OnOutputSizeChanged {
     void onOutputSizeChanged(int width, int height);
@@ -61,6 +56,10 @@ public class ScrcpyVideoDecoder {
 
   public void setOnOutputSizeChanged(OnOutputSizeChanged listener) {
     this.sizeListener = listener;
+  }
+
+  public void setOnFrameRendered(Runnable listener) {
+    this.frameRenderedListener = listener;
   }
 
   private final MediaCodec.Callback callback = new MediaCodec.Callback() {
@@ -78,8 +77,14 @@ public class ScrcpyVideoDecoder {
         if (trackDecodeTime && !decodeStartTime.isEmpty()) {
           Long start = decodeStartTime.remove(info.presentationTimeUs);
           if (start != null) {
-            long costNs = System.nanoTime() - start;
-            if (costNs >= 0 && costNs < 5_000_000_000L) VideoStats.addDecodeSample(costNs / 1000);
+            long nowNs = System.nanoTime();
+            long costNs = nowNs - start;
+            // 过滤静止/断流后补发的陈旧输出：无新帧超过空闲间隔或单帧耗时异常偏大（屏幕静止时
+            // 最后一个重复帧的输出回调会拖到下一次刷新才返回，耗时可达秒级），不进入统计。
+            if (costNs >= 0 && costNs <= DECODE_SAMPLE_MAX_NS
+              && lastQueueInputNs != 0 && nowNs - lastQueueInputNs <= DECODE_IDLE_GAP_NS) {
+              VideoStats.addDecodeSample(costNs / 1000);
+            }
           }
         }
         // 已重建解码器：旧 codec 的输出直接丢弃，避免混用
@@ -87,20 +92,17 @@ public class ScrcpyVideoDecoder {
           try { codec.releaseOutputBuffer(outIndex, false); } catch (IllegalStateException ignored) { }
           return;
         }
-        // 有一帧还没渲染：先丢弃旧的，只保留最新
-        if (pendingOutputIndex >= 0 && pendingOutputIndex != outIndex) {
-          try { codec.releaseOutputBuffer(pendingOutputIndex, false); } catch (IllegalStateException ignored) { }
-          VideoStats.addDroppedFrame();
-        }
-        pendingOutputIndex = outIndex;
-        // 取消尚未执行的渲染任务，并用队首渲染缩短一帧调度延迟。
-        // onOutputBufferAvailable 在 playHandler 线程执行，渲染最新帧优先于后续回调处理。
-        if (playHandler != null) {
-          playHandler.removeCallbacks(renderLatest);
-          playHandler.postAtFrontOfQueue(renderLatest);
-        } else {
-          try { codec.releaseOutputBuffer(outIndex, true); } catch (IllegalStateException ignored) { }
-        }
+      }
+      // 最低延迟渲染：回调线程直接提交显示，不再二次 post 到 Handler 排队
+      boolean rendered = false;
+      try {
+        codec.releaseOutputBuffer(outIndex, true);
+        rendered = true;
+      } catch (IllegalStateException ignored) {
+      }
+      if (rendered) {
+        Runnable r = frameRenderedListener;
+        if (r != null) r.run();
       }
     }
 
@@ -128,6 +130,15 @@ public class ScrcpyVideoDecoder {
     }
   };
 
+  private static ByteBuffer copyBuffer(ByteBuffer src) {
+    if (src == null) return null;
+    ByteBuffer dup = src.duplicate();
+    ByteBuffer copy = ByteBuffer.allocate(dup.remaining());
+    copy.put(dup);
+    copy.flip();
+    return copy;
+  }
+
   public ScrcpyVideoDecoder(int width, int height, boolean h265, ByteBuffer csd0, ByteBuffer csd1,
                             Surface surface, Handler playHandler) throws Exception {
     this.h265 = h265;
@@ -135,8 +146,10 @@ public class ScrcpyVideoDecoder {
     this.playHandler = playHandler;
     this.width = width;
     this.height = height;
+    this.csd0Copy = copyBuffer(csd0);
+    this.csd1Copy = copyBuffer(csd1);
     VideoStats.reset();
-    createDecoder(csd0, csd1);
+    createDecoder(this.csd0Copy, this.csd1Copy);
   }
 
   private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
@@ -170,8 +183,6 @@ public class ScrcpyVideoDecoder {
     }
     synchronized (lock) {
       inputQueue.clear();
-      pendingOutputIndex = -1;
-      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       decodec = newDecoder;
     }
   }
@@ -182,8 +193,8 @@ public class ScrcpyVideoDecoder {
     // 否则 YUV→RGB 转换按 FULL range 解析会产生偏色/绿膜。
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
       format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
-    if (csd0 != null) format.setByteBuffer("csd-0", csd0);
-    if (csd1 != null) format.setByteBuffer("csd-1", csd1);
+    if (csd0 != null) format.setByteBuffer("csd-0", csd0.duplicate());
+    if (csd1 != null) format.setByteBuffer("csd-1", csd1.duplicate());
     return format;
   }
 
@@ -214,16 +225,64 @@ public class ScrcpyVideoDecoder {
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
         decodeStartTime.clear();
+        lastQueueInputNs = 0;
         trackDecodeTime = false;
-        pendingOutputIndex = -1;
-        if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
       this.width = newWidth;
       this.height = newHeight;
-      createDecoder(csd0, csd1);
+      this.csd0Copy = copyBuffer(csd0);
+      this.csd1Copy = copyBuffer(csd1);
+      createDecoder(this.csd0Copy, this.csd1Copy);
     } catch (Exception ignored) {
     }
+  }
+
+  // SurfaceView 切换/重建时更换输出 Surface：优先 setOutputSurface，失败则重建解码器
+  public boolean setSurface(Surface newSurface) {
+    if (newSurface == null || !newSurface.isValid()) return false;
+    MediaCodec codec;
+    synchronized (lock) {
+      this.surface = newSurface;
+      codec = decodec;
+    }
+    if (codec != null) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        try {
+          codec.setOutputSurface(newSurface);
+          return false;
+        } catch (Exception ignored) {
+        }
+      }
+      MediaCodec old;
+      synchronized (lock) {
+        old = decodec;
+        decodec = null;
+        inputQueue.clear();
+        decodeStartTime.clear();
+        lastQueueInputNs = 0;
+      }
+      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+    }
+    try {
+      createDecoder(csd0Copy, csd1Copy);
+      return true;
+    } catch (Exception ignored) {
+      return false;
+    }
+  }
+
+  // SurfaceView 的 Surface 销毁：释放当前解码器，避免向失效 Surface 输出；新 Surface 到来再重建
+  public void onSurfaceDestroyed() {
+    MediaCodec old;
+    synchronized (lock) {
+      old = decodec;
+      decodec = null;
+      inputQueue.clear();
+      decodeStartTime.clear();
+      lastQueueInputNs = 0;
+    }
+    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }
 
   public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
@@ -252,13 +311,21 @@ public class ScrcpyVideoDecoder {
         // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
         if (trackDecodeTime) {
-          decodeStartTime.put(ptsUs, System.nanoTime());
+          long nowNs = System.nanoTime();
+          long gapNs = lastQueueInputNs == 0 ? 0 : nowNs - lastQueueInputNs;
+          // 距离上一帧太久说明中间静止/断流：清掉旧的待匹配记录，避免新帧到达后才回调的旧帧
+          // 以秒级“解码耗时”进入统计。
+          if (gapNs > 200_000_000L) decodeStartTime.clear();
+          lastQueueInputNs = nowNs;
+          // 慢速重复帧（静止时编码器 40~50ms 补发的重复帧）的流水线等待不具代表性，
+          // 不计入解码耗时，避免静止时统计值虚高到 100ms+；正常滑动 60fps 帧间隔约 16ms。
+          if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) decodeStartTime.put(ptsUs, nowNs);
           if (decodeStartTime.size() > 64) decodeStartTime.clear();
         } else if (!decodeStartTime.isEmpty()) {
           decodeStartTime.clear();
         }
         return;
-      } catch (IllegalStateException ignored) {
+      } catch (Exception ignored) {
         return;
       }
     }
@@ -271,9 +338,8 @@ public class ScrcpyVideoDecoder {
       decodec = null;
       inputQueue.clear();
       decodeStartTime.clear();
+      lastQueueInputNs = 0;
       trackDecodeTime = false;
-      pendingOutputIndex = -1;
-      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
     }
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }

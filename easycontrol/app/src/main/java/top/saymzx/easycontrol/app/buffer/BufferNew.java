@@ -16,15 +16,25 @@ public class BufferNew {
     dataQueue.offerLast(data);
   }
 
-  public synchronized ByteBuffer read(int len) throws InterruptedException, IOException {
+  public ByteBuffer read(int len) throws InterruptedException, IOException {
+    return read(len, null);
+  }
+
+  public synchronized ByteBuffer read(int len, Runnable onProgress) throws InterruptedException, IOException {
     if (len < 0 || isClosed) throw new IOException("BufferNew error");
     byte[] bytes = new byte[len];
-    readInto(bytes, 0, len);
+    readInto(bytes, 0, len, onProgress);
     return ByteBuffer.wrap(bytes);
   }
 
   // 读取定长数据到调用方复用缓冲区，避免每帧分配 ByteBuffer/byte[]
   public synchronized void readInto(byte[] dst, int offset, int len) throws InterruptedException, IOException {
+    readInto(dst, offset, len, null);
+  }
+
+  // onProgress：每消费完一个队列块后回调，用于在等待下一块网络数据前及时释放 ADB 背压 OKAY，
+  // 避免"一个逻辑帧跨多个 WRTE、但消费端为了读完整帧阻塞等待"时形成死锁。
+  public synchronized void readInto(byte[] dst, int offset, int len, Runnable onProgress) throws InterruptedException, IOException {
     if (len < 0 || isClosed) throw new IOException("BufferNew error");
     int bytesToRead = len;
     int pos = offset;
@@ -43,6 +53,7 @@ public class BufferNew {
         bytesToRead = 0;
         dataQueue.offerFirst(tmpData);
       }
+      if (onProgress != null) onProgress.run();
     }
   }
 
