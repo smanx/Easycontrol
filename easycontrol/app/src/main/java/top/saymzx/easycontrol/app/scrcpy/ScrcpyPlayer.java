@@ -54,11 +54,12 @@ public class ScrcpyPlayer {
   private boolean surfaceLost = false;
 
   // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
-  // 容量 6 帧；超出拥塞阈值（队列 >=4 或最老帧等待 >120ms）时进入"丢到下一个关键帧"模式并请求 IDR，
-  // 避免异常时画面延迟累积到数百毫秒。正常硬解下队列接近空，不会触发。
-  private static final int VIDEO_QUEUE_CAPACITY = 3;
-  private static final int VIDEO_QUEUE_CONGESTION_DEPTH = 2;
-  private static final long VIDEO_QUEUE_MAX_AGE_NS = 70_000_000L;
+  // 发送端/ADB 常把多帧成簇送达（同一时刻连续塞入 5~6 帧，age≈0ms），不能按瞬时队列深度判拥塞；
+  // 只有最老帧等待超过 200ms 才是真正延迟积压，此时才进入"丢到下一个关键帧"模式并请求 IDR。
+  private static final int VIDEO_QUEUE_CAPACITY = 16;
+  private static final long VIDEO_QUEUE_MAX_AGE_NS = 200_000_000L;
+  // 等待关键帧期间的重试间隔：超过该时间仍未收到关键帧则再次请求
+  private static final long KEYFRAME_REQUEST_RETRY_MS = 500;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> videoFrameQueue =
     new java.util.concurrent.ArrayBlockingQueue<>(VIDEO_QUEUE_CAPACITY);
   // 视频帧/缓冲区复用池，避免每帧分配 byte[] 和 Frame 导致 GC 抖动
@@ -131,13 +132,20 @@ public class ScrcpyPlayer {
     }
   }
 
-  private void clearVideoQueue() {
+  private int clearVideoQueue() {
+    int count = 0;
     ScrcpyProtocol.Frame f;
-    while ((f = videoFrameQueue.poll()) != null) recycleVideoFrame(f);
+    while ((f = videoFrameQueue.poll()) != null) {
+      recycleVideoFrame(f);
+      count++;
+    }
+    return count;
   }
 
-  private void requestKeyframe(long nowMs) {
-    if (nowMs - lastKeyframeRequestMs > 500) {
+  private void requestKeyframe(long nowMs, boolean force) {
+    // 进入丢帧等关键帧时必须保证请求能发出去（force=true），不能被上次请求的节流吞掉；
+    // 仅在等待关键帧期间的重试才按 KEYFRAME_REQUEST_RETRY_MS 间隔节流。
+    if (force || nowMs - lastKeyframeRequestMs >= KEYFRAME_REQUEST_RETRY_MS) {
       lastKeyframeRequestMs = nowMs;
       sendControl(ScrcpyProtocol.resetVideo());
     }
@@ -306,23 +314,27 @@ public class ScrcpyPlayer {
         // 低延迟追赶：队列过深或最老帧等待过久时，丢到下一个关键帧并请求 server 发 IDR。
         // 不随意丢单个 P 帧，避免参考链断裂花屏；下一个关键帧会完整重建画面。
         ScrcpyProtocol.Frame oldest = videoFrameQueue.peek();
-        // 解码器流水线已满时，解码线程会暂时等待输出回调归还名额，队列出现 1~2 帧属正常，
-        // 不按深度判拥塞，只保留超时判定，避免误触发丢到关键帧。
-        boolean pipelineFull = videoDecoder != null && videoDecoder.isPipelineFull();
-        boolean congested = (!pipelineFull && videoFrameQueue.size() >= VIDEO_QUEUE_CONGESTION_DEPTH)
-          || (oldest != null && oldest.enqueueTimeNs > 0 && nowNs - oldest.enqueueTimeNs > VIDEO_QUEUE_MAX_AGE_NS);
+        // 只按最老帧真实等待时间判拥塞：发送端成簇到达时队列可能瞬间出现多帧但 age 接近 0，
+        // 此时解码器很快就能追上，不应误触发丢到关键帧；队列满由下方 offer 失败兜底。
+        boolean congested = oldest != null && oldest.enqueueTimeNs > 0
+          && nowNs - oldest.enqueueTimeNs > VIDEO_QUEUE_MAX_AGE_NS;
         if (!droppingUntilKeyFrame && congested) {
           droppingUntilKeyFrame = true;
-          clearVideoQueue();
-          requestKeyframe(System.currentTimeMillis());
+          VideoStats.addDroppedFrames(clearVideoQueue());
+          requestKeyframe(System.currentTimeMillis(), true);
         }
         if (droppingUntilKeyFrame) {
           if (f.isKeyFrame()) {
             droppingUntilKeyFrame = false;
+            lastKeyframeRequestMs = 0;
             f.enqueueTimeNs = nowNs;
-            if (!videoFrameQueue.offer(f)) recycleVideoFrame(f);
+            if (!videoFrameQueue.offer(f)) {
+              recycleVideoFrame(f);
+              VideoStats.addDroppedFrame();
+            }
           } else {
             recycleVideoFrame(f);
+            VideoStats.addDroppedFrame();
           }
           continue;
         }
@@ -330,9 +342,10 @@ public class ScrcpyPlayer {
         if (!videoFrameQueue.offer(f)) {
           // 队列满（极少数情况）：进入丢帧等关键帧，避免阻塞接收线程导致网络侧积压
           recycleVideoFrame(f);
+          VideoStats.addDroppedFrame();
           droppingUntilKeyFrame = true;
-          clearVideoQueue();
-          requestKeyframe(System.currentTimeMillis());
+          VideoStats.addDroppedFrames(clearVideoQueue());
+          requestKeyframe(System.currentTimeMillis(), true);
         }
       }
     } catch (Exception e) {

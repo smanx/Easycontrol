@@ -230,10 +230,10 @@ public class ScrcpyStream {
   // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
   private static final boolean sendDummyByte = false;
 
-  // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界积压导致延迟累积。
-  // video：约 1~2 帧（1080p 单帧通常 20~100KB）；audio(raw)：约 3 包 × 4096B（≈64ms 上限，
-  // 配合 ScrcpyPlayer 的丢最老帧策略，把音频延迟钳制在低位）。control 不背压（传 0）。
-  private static final long VIDEO_HIGH_WATER = 32 * 1024L;
+  // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界增长占用内存。
+  // 实测 32KB 小水位配合小 TCP 缓冲会在部分机型引发长时间卡顿，放宽到 1MB 仅作内存兜底；
+  // 延迟由视频队列 age 判定与丢到关键帧处理。
+  private static final long VIDEO_HIGH_WATER = 1024 * 1024L;
   private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {

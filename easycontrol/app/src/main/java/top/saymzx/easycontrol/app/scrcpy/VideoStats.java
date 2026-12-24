@@ -11,7 +11,7 @@ public final class VideoStats {
   private static volatile boolean hardware = true;    // 是否硬解
   private static volatile String codec = "H264";      // 视频格式 H264/H265
   private static volatile long decodeLatencyUs = 0;   // 解码耗时（滑动窗口均值，微秒）
-  private static volatile long droppedFrames = 0;     // 主动丢弃的显示帧数（只渲染最新帧机制）
+  private static volatile long droppedFrames = 0;     // 主动丢弃的帧数（拥塞/等待关键帧/队列满）
   private static volatile long decodeErrors = 0;      // MediaCodec 解码错误次数
 
   // 最近若干帧的解码耗时样本。用固定窗口均值并剔除单个最大值，避免偶发卡顿
@@ -55,6 +55,7 @@ public final class VideoStats {
   }
 
   public static void addDroppedFrame() { droppedFrames++; }
+  public static void addDroppedFrames(long count) { if (count > 0) droppedFrames += count; }
   public static void addDecodeError() { decodeErrors++; }
 
   public static String getCodecName() { return codecName; }

@@ -17,9 +17,10 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 public class AdbTools {
   private static final HashMap<String, Adb> allAdbConnect = new HashMap<>();
   // 投屏串流使用的 ADB 单包上限：比文件传输的 1MB 小，避免一次灌入多帧削弱流控、增加画面/音频缓冲延迟
-  public static final int CAST_ADB_MAX_DATA = 32 * 1024;
-  // 投屏 TCP 连接使用较小收发缓冲，减少内核层缓冲带来的额外排队延迟（文件传输仍用 512KB）
-  public static final int CAST_TCP_BUFFER = 64 * 1024;
+  public static final int CAST_ADB_MAX_DATA = 64 * 1024;
+  // 投屏 TCP 连接使用标准 512KB 收发缓冲：实测 64KB 小缓冲在部分机型（Android 9/WiFi）会触发 TCP 零窗口
+  // 长时间停顿，表现为画面卡住数秒但触控正常（文件传输同样使用 512KB）
+  public static final int CAST_TCP_BUFFER = 512 * 1024;
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 
