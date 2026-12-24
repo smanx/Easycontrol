@@ -158,8 +158,7 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cSleepCard[0].getRoot());
     activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cLockCard[0].getRoot());
     activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cUnlockCard[0].getRoot());
-    // ===== 运行时操作：连接运行过程中才用到的项目行为 =====
-    activityDeviceDetailBinding.layoutOnRunning.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnRunningSub.setVisibility(activityDeviceDetailBinding.layoutOnRunningSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+    // ===== 通用/运行时行为配置（非投屏工具参数）：不折叠，显示在最前面 =====
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_show_nav_bar_on_connect), getString(R.string.device_show_nav_bar_on_connect_detail), device.showNavBarOnConnect, isChecked -> device.showNavBarOnConnect = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_change_to_full_on_connect), getString(R.string.device_change_to_full_on_connect_detail), device.changeToFullOnConnect, isChecked -> device.changeToFullOnConnect = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_keep_wake_on_running), getString(R.string.device_keep_wake_on_running_detail), device.keepWakeOnRunning, isChecked -> device.keepWakeOnRunning = isChecked).getRoot());

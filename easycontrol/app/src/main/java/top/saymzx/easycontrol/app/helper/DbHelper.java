@@ -139,8 +139,17 @@ public class DbHelper extends SQLiteOpenHelper {
     return device;
   }
 
-  // 更新
+  // 新建/克隆设备统一追加到列表末尾：取当前最大 sortOrder + 1
+  private int getNextSortOrder() {
+    try (Cursor cursor = getReadableDatabase().rawQuery("select coalesce(max(sortOrder), -1) + 1 from " + tableName, null)) {
+      if (cursor.moveToFirst()) return cursor.getInt(0);
+    }
+    return 0;
+  }
+
+  // 新增（新建、克隆、自动发现的有线设备）统一排到最后
   public void insert(Device device) {
+    device.sortOrder = getNextSortOrder();
     getWritableDatabase().insert(tableName, null, getValues(device));
   }
 
@@ -160,6 +169,7 @@ public class DbHelper extends SQLiteOpenHelper {
     db.beginTransaction();
     try {
       for (int i = 0; i < devices.size(); i++) {
+        devices.get(i).sortOrder = i;
         ContentValues values = new ContentValues();
         values.put("sortOrder", i);
         db.update(tableName, values, "uuid=?", new String[]{devices.get(i).uuid});
