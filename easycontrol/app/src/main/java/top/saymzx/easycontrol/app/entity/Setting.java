@@ -10,6 +10,8 @@ public final class Setting {
   private final SharedPreferences sharedPreferences;
 
   private final SharedPreferences.Editor editor;
+  // HUD 开关在解码线程每帧读取，缓存为字段避免每帧访问 SharedPreferences 的锁和 Map
+  private volatile boolean perfHudEnabled;
 
   public String getLocale() {
     return sharedPreferences.getString("locale", "");
@@ -52,10 +54,11 @@ public final class Setting {
 
   // ===== 性能信息 HUD：开关、横竖样式、拖动位置 =====
   public boolean getPerfHudEnabled() {
-    return sharedPreferences.getBoolean("perfHudEnabled", false);
+    return perfHudEnabled;
   }
 
   public void setPerfHudEnabled(boolean value) {
+    perfHudEnabled = value;
     editor.putBoolean("perfHudEnabled", value);
     editor.commit();
   }
@@ -137,5 +140,6 @@ public final class Setting {
   public Setting(SharedPreferences sharedPreferences) {
     this.sharedPreferences = sharedPreferences;
     this.editor = sharedPreferences.edit();
+    this.perfHudEnabled = sharedPreferences.getBoolean("perfHudEnabled", false);
   }
 }

@@ -40,7 +40,9 @@ public final class ScrcpyProtocol {
   public static final class Frame {
     public long ptsAndFlags;
     public byte[] data;
-    // data 中有效字节数（配合对象池，data 容量可能大于帧长度）
+    // 视频帧数据（零拷贝 slice 或跨块拼接结果）；data/dataBuffer 二选一
+    public ByteBuffer dataBuffer;
+    // data/dataBuffer 中有效字节数（配合对象池，data 容量可能大于帧长度）
     public int size;
     // 视频帧接收时刻（nanoTime），用于低延迟排队判断
     public long enqueueTimeNs;

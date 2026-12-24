@@ -141,8 +141,10 @@ public class SmallView extends ViewOutlineProvider {
     // "切换应用到单应用投屏"按钮：镜像/空扩展屏显示，单应用投屏隐藏
     smallView.buttonApp.setVisibility(
       device.castMode != top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
-    // 自定义分辨率(2:1)
-    if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
+    // 自定义分辨率(2:1)；自定义分辨率/PPI 只对扩展屏/单应用生效，镜像投屏忽略该配置
+    boolean customResolutionApplies = device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
+      && device.customResolutionOnConnect;
+    if (!customResolutionApplies && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
     // 显示
     AppData.windowManager.addView(smallView.getRoot(), smallViewParams);
     registerOverlay(smallView.getRoot());

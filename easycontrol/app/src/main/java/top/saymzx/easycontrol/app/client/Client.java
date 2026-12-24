@@ -61,7 +61,7 @@ public class Client {
     doConnect(device, maxSizeOverride, loadingHost, reusedLoading);
   }
 
-  // maxSizeOverride：连接前预检+用户弹框决定后的有效 max_size（null=按 device 原配置）
+  // maxSizeOverride：连接前预检后自动降低的有效 max_size（null=按 device 原配置）
   public Client(Device device, Integer maxSizeOverride) {
     doConnect(device, maxSizeOverride, null, null);
   }
@@ -138,9 +138,9 @@ public class Client {
   // forceRebuild 参数保留兼容（配置冲突弹框“使用新配置”走这里），但语义已变为“新建实例”。
   public static void startDevice(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host, boolean forceRebuild) {
     if (device == null) return;
-    // 连接前预检：镜像投屏时若被控端画面超过本机解码上限，弹框询问是否降低画质。
-    // 只在镜像投屏（startApp 为空）判断；单应用投屏尺寸由自定义分辨率控制，不参与。
-    preCheckQuality(device, callback, host);
+    // 连接前预检目标分辨率：超过本机解码能力时自动等比降低到解码器上限并给出简单提示。
+    // 自定义分辨率/PPI 配置只对空扩展屏、单应用投屏生效，镜像投屏忽略该配置。
+    preCheckResolution(device, callback, host);
   }
 
   // 连接被系统切断后自动重连（带冷却），不弹误导的"连接断开"错误。
@@ -170,25 +170,25 @@ public class Client {
     });
   }
 
-  // 预检分辨率是否需要降低，需要则在 UI 线程弹框，用户选择后再真正连接。
-  private static void preCheckQuality(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host) {
+  // 连接前预检目标分辨率是否超过本机解码能力：
+  // 超过则按解码器最大边长等比降低（只降不升，保持原比例），弹一条简单提示后自动以降低后的分辨率连接。
+  private static void preCheckResolution(Device device, MyInterface.MyFunctionBoolean callback, android.app.Activity host) {
     boolean isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
-    // 已写入分辨率设置（宽高均有值）或非镜像：直接连接，不再预检、不再弹窗
-    boolean hasCustomResolution = device.customResolutionOnConnect
-      && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
-    if (!isMirror || hasCustomResolution) {
+    // 拖拽自适应要求虚拟屏与视频 1:1（max_size=0），不参与自动降分辨率
+    if (!isMirror && device.dragResize) {
       new Client(device, null, callback, host);
       return;
     }
-    // 点击投屏瞬间就显示 loading（镜像预检耗时，不能等预检完才显示）
+    // 自定义分辨率/PPI 配置只对空扩展屏、单应用投屏生效；镜像投屏忽略该配置
+    final boolean hasCustomResolution = !isMirror && device.customResolutionOnConnect
+      && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
+    // 点击投屏瞬间就显示 loading（预检需要读取被控端分辨率）
     final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
     final Pair<ItemLoadingBinding, Dialog>[] earlyLoading = new Pair[]{null};
-    final boolean[] loadingShown = {false};
     AppData.uiHandler.post(() -> {
       try {
         earlyLoading[0] = ViewTools.createLoading(dialogHost);
         earlyLoading[0].second.show();
-        loadingShown[0] = true;
       } catch (Exception ignored) {
       }
     });
@@ -196,91 +196,48 @@ public class Client {
       // 等 loading 真正 show 出来再开始预检，避免预检太快导致 loading 晚于连接
       try { Thread.sleep(80); } catch (InterruptedException ignored) {}
       Integer effectiveMaxSize = null;
-      int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265);
       try {
-        // 读被控端主屏真实宽高（wm size 输出如 "Physical size: 1080x2400" / "Override size: ..."）
-        int[] remote = new int[]{0, 0};
-        try {
-          top.saymzx.easycontrol.app.adb.Adb adb = AdbTools.connectADB(device);
-          remote = parseWmSize(adb.runAdbCmd("wm size"));
-        } catch (Exception ignored) {
-        }
-        int remoteW = remote[0], remoteH = remote[1];
-        // 目标分辨率：主屏尺寸；若用户设置了更小的“最大大小”，按长边等比缩放
+        int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265);
         int targetW = 0, targetH = 0;
-        if (remoteW > 0 && remoteH > 0) {
-          targetW = remoteW;
-          targetH = remoteH;
-          if (device.maxSize > 0) {
-            int remoteLong = Math.max(remoteW, remoteH);
+        if (hasCustomResolution) {
+          // 扩展屏/单应用自定义分辨率：由虚拟屏 new_display 尺寸决定
+          targetW = device.customResolutionWidth;
+          targetH = device.customResolutionHeight;
+        } else {
+          // 镜像 / 未配置自定义分辨率的虚拟屏：读被控端主屏真实宽高
+          // （wm size 输出如 "Physical size: 1080x2400" / "Override size: ..."）
+          int[] remote = new int[]{0, 0};
+          try {
+            top.saymzx.easycontrol.app.adb.Adb adb = AdbTools.connectADB(device);
+            remote = parseWmSize(adb.runAdbCmd("wm size"));
+          } catch (Exception ignored) {
+          }
+          targetW = remote[0];
+          targetH = remote[1];
+          // 配置了“最大大小”时先按长边等比缩放，再与解码能力比较
+          if (targetW > 0 && targetH > 0 && device.maxSize > 0) {
+            int remoteLong = Math.max(targetW, targetH);
             if (remoteLong > device.maxSize) {
               double scale = (double) device.maxSize / remoteLong;
-              targetW = Math.max(2, (int) Math.round(remoteW * scale));
-              targetH = Math.max(2, (int) Math.round(remoteH * scale));
+              targetW = Math.max(2, (int) Math.round(targetW * scale));
+              targetH = Math.max(2, (int) Math.round(targetH * scale));
             }
           }
-        } else if (device.maxSize > 0) {
-          targetW = device.maxSize;
-          targetH = device.maxSize;
         }
         int targetLong = Math.max(targetW, targetH);
         if (decoderMax > 0 && targetLong > decoderMax) {
-          final int limit = decoderMax;
-          // 需要降低：在 UI 线程弹框询问，阻塞等待用户选择
-          final int[] decision = {0};       // 1=降低, 2=不降低
-          final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-          // 弹框依附发起投屏的界面（CastActivity），否则会被前台的投屏选择界面盖住，用户看不到、像假死
+          // 超过本机解码能力：直接使用当前设备支持的最大边长，按原屏幕比例等比降低
+          int[] reduced = scaleResolution(targetW, targetH, decoderMax);
+          effectiveMaxSize = Math.max(reduced[0], reduced[1]);
+          final int shownMax = effectiveMaxSize;
           AppData.uiHandler.post(() -> {
             try {
-              // 询问弹框出现时先隐藏 loading，选完再恢复，避免两者叠加
-              if (earlyLoading[0] != null && earlyLoading[0].second.isShowing()) earlyLoading[0].second.dismiss();
-              android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(dialogHost)
-                .setTitle(top.saymzx.easycontrol.app.R.string.reduce_title)
-                .setMessage(dialogHost.getString(top.saymzx.easycontrol.app.R.string.reduce_message, limit))
-                .setCancelable(false)
-                .setPositiveButton(top.saymzx.easycontrol.app.R.string.reduce_yes, (d, w) -> {
-                  decision[0] = 1;
-                  latch.countDown();
-                })
-                .setNegativeButton(top.saymzx.easycontrol.app.R.string.reduce_no, (d, w) -> {
-                  decision[0] = 2;
-                  latch.countDown();
-                })
-                .setNeutralButton(top.saymzx.easycontrol.app.R.string.reduce_cancel, (d, w) -> {
-                  decision[0] = 3;
-                  latch.countDown();
-                })
-                .create();
-              // 弹框因任何原因消失（Activity 销毁/旋转等）都必须释放阻塞，否则后台线程永久卡死
-              dialog.setOnDismissListener(d -> latch.countDown());
-              dialog.show();
-            } catch (Exception e) {
-              latch.countDown(); // 弹框失败也要释放
+              android.widget.Toast.makeText(AppData.applicationContext,
+                AppData.applicationContext.getString(R.string.reduce_toast, shownMax),
+                android.widget.Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
             }
           });
-          // 带超时等待：即使弹框异常，也不会永久阻塞后台线程
-          latch.await(60, java.util.concurrent.TimeUnit.SECONDS);
-          if (decision[0] == 3) {
-            // 取消：不写入分辨率设置、不建立连接，仅关闭 loading
-            AppData.uiHandler.post(() -> {
-              if (earlyLoading[0] != null && earlyLoading[0].second.isShowing()) earlyLoading[0].second.cancel();
-              if (callback != null) callback.run(false);
-            });
-            return;
-          }
-          final boolean needRestore = earlyLoading[0] != null && !earlyLoading[0].second.isShowing();
-          if (needRestore) AppData.uiHandler.post(() -> earlyLoading[0].second.show());
-          // 无论选择降低还是不降低，都把结果写入设备的分辨率设置；
-          // 宽高写入后即视为已配置分辨率，下次镜像投屏直接跳过预检，无需额外标记。
-          if (decision[0] == 1) {
-            int[] reduced = scaleResolution(targetW, targetH, decoderMax);
-            persistResolutionConfig(device, reduced[0], reduced[1]);
-            effectiveMaxSize = Math.max(reduced[0], reduced[1]);
-          } else if (decision[0] == 2) {
-            persistResolutionConfig(device, targetW, targetH);
-            effectiveMaxSize = targetLong;
-          }
-          // 超时/弹框消失：按原配置连接
         }
       } catch (Exception ignored) {
         // 预检失败：不干预，按原配置连接
@@ -298,34 +255,6 @@ public class Client {
     int w = Math.max(2, (int) Math.floor(width * scale / 2.0) * 2);
     int h = Math.max(2, (int) Math.floor(height * scale / 2.0) * 2);
     return new int[]{w, h};
-  }
-
-  // 把预检结果写入原设备的分辨率设置（宽高）：写入后宽高均有值，下次镜像投屏直接跳过预检
-  private static void persistResolutionConfig(Device device, int width, int height) {
-    if (device == null) return;
-    try {
-      String originUuid = device.getOriginUuid();
-      device.customResolutionWidth = width;
-      device.customResolutionHeight = height;
-      device.customResolutionOnConnect = true;
-      Device dbDevice = AppData.dbHelper.getByUUID(originUuid);
-      if (dbDevice != null) {
-        dbDevice.customResolutionWidth = width;
-        dbDevice.customResolutionHeight = height;
-        dbDevice.customResolutionOnConnect = true;
-        AppData.dbHelper.update(dbDevice);
-      }
-      for (Device d : AdbTools.devicesList) {
-        if (Objects.equals(d.uuid, originUuid)) {
-          d.customResolutionWidth = width;
-          d.customResolutionHeight = height;
-          d.customResolutionOnConnect = true;
-          break;
-        }
-      }
-      notifyDeviceListUpdated();
-    } catch (Exception ignored) {
-    }
   }
 
   // 从 "wm size" 输出解析真实宽高：优先 Override size，其次 Physical size

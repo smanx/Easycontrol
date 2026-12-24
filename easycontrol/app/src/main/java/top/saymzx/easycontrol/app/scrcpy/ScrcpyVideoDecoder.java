@@ -41,6 +41,11 @@ public class ScrcpyVideoDecoder {
   // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，仅在性能 HUD 开启时记录，避免每帧 Map 操作与装箱
   private final Map<Long, Long> decodeStartTime = new ConcurrentHashMap<>();
   private volatile boolean trackDecodeTime = false;
+  // 远端编码器 PTS 映射到本机单调时钟，避免直接把“对端开机时间”送给 SurfaceFlinger 导致
+  // 每帧打印 "Timestamp seems implausible relative to expectedPresent" 并干扰呈现时序
+  private volatile long ptsBaseRemoteUs = Long.MIN_VALUE;
+  private volatile long ptsBaseLocalUs = 0;
+  private volatile long lastRemotePtsUs = Long.MIN_VALUE;
   // 上一帧送入解码器的时刻，用于识别静止/断流后的陈旧输出样本（避免污染解码耗时统计）
   private volatile long lastQueueInputNs = 0;
   // 无新帧超过该间隔后补发的输出视为陈旧样本；35ms 可过滤静止时编码器 40~50ms
@@ -299,6 +304,8 @@ public class ScrcpyVideoDecoder {
         decodeStartTime.clear();
         lastQueueInputNs = 0;
         trackDecodeTime = false;
+        ptsBaseRemoteUs = Long.MIN_VALUE;
+        lastRemotePtsUs = Long.MIN_VALUE;
         resetInFlightFramesLocked();
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
@@ -360,7 +367,28 @@ public class ScrcpyVideoDecoder {
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
   }
 
-  public void decode(byte[] data, int offset, int size, long ptsUs) throws InterruptedException {
+  // 将远端 PTS(us) 线性映射到本机 System.nanoTime 时间轴(us)，保留帧间隔；
+  // 远端 PTS 回退（编码器重启）或与本机偏差超过 5 秒时重新对齐，保证时间戳对本机始终合理。
+  private long normalizePtsUs(long remotePtsUs) {
+    long localNowUs = System.nanoTime() / 1000L;
+    long normalized;
+    if (ptsBaseRemoteUs == Long.MIN_VALUE) {
+      ptsBaseRemoteUs = remotePtsUs;
+      ptsBaseLocalUs = localNowUs;
+      normalized = localNowUs;
+    } else {
+      normalized = ptsBaseLocalUs + (remotePtsUs - ptsBaseRemoteUs);
+      if (remotePtsUs < lastRemotePtsUs || Math.abs(normalized - localNowUs) > 5_000_000L) {
+        ptsBaseRemoteUs = remotePtsUs;
+        ptsBaseLocalUs = localNowUs;
+        normalized = localNowUs;
+      }
+    }
+    lastRemotePtsUs = remotePtsUs;
+    return normalized;
+  }
+
+  public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
     while (true) {
       MediaCodec codec;
       synchronized (lock) {
@@ -384,9 +412,11 @@ public class ScrcpyVideoDecoder {
           releaseInFlightFrame(codec);
           continue;
         }
+        int size = data.remaining();
+        long queuePtsUs = normalizePtsUs(ptsUs);
         in.clear();
-        in.put(data, offset, size);
-        codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
+        in.put(data);
+        codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);
         // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
         if (trackDecodeTime) {
@@ -398,7 +428,7 @@ public class ScrcpyVideoDecoder {
           lastQueueInputNs = nowNs;
           // 慢速重复帧（静止时编码器 40~50ms 补发的重复帧）的流水线等待不具代表性，
           // 不计入解码耗时，避免静止时统计值虚高到 100ms+；正常滑动 60fps 帧间隔约 16ms。
-          if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) decodeStartTime.put(ptsUs, nowNs);
+          if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) decodeStartTime.put(queuePtsUs, nowNs);
           if (decodeStartTime.size() > 64) decodeStartTime.clear();
         } else if (!decodeStartTime.isEmpty()) {
           decodeStartTime.clear();

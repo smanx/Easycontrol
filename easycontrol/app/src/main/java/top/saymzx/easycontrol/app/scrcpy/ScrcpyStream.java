@@ -9,6 +9,8 @@ import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 
@@ -19,6 +21,8 @@ import java.nio.ByteBuffer;
 public class ScrcpyStream {
   private static final String SERVER_VERSION = "5.0.1";
   private static final String SERVER_NAME = "scrcpy_server";
+  // 内置 server jar 字节缓存：设备端仅首次推送持久包，后续连接本地 cp 运行副本即可
+  private static volatile byte[] serverJarCache = null;
   // 每个实例唯一 scid：同一被控端多实例需不同 socket 名，避免冲突
   private final int scid;
   private final String socketName;
@@ -49,7 +53,7 @@ public class ScrcpyStream {
     this(device, withAudio, null, -1);
   }
 
-  // maxSizeOverride：由 Client 层连接前预检 + 用户弹框决定后的有效 max_size；
+  // maxSizeOverride：由 Client 层连接前预检自动降低后的有效 max_size；
   // scid：实例唯一 id（-1 表示传统单实例 socket 名 "scrcpy"）
   public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride, int scid) throws Exception {
     this.scid = scid;
@@ -81,37 +85,55 @@ public class ScrcpyStream {
       }
     }
     audioAdb = tmpAudio == null ? adb : tmpAudio;
-    String remotePath = "/data/local/tmp/" + SERVER_NAME + ".jar";
 
-    // 1. 推送 server jar（每次强制推送，保证版本一致）
-    InputStream jar = AppData.applicationContext.getResources().openRawResource(R.raw.scrcpy_server);
-    adb.pushFile(jar, remotePath, null);
+    // 1. 缓存 server jar：设备端只保留一份持久包 + 每会话运行副本。
+    //    scrcpy server 退出时 cleanUp 会删除 CLASSPATH 指向的 jar 文件；若直接拿共享缓存当 CLASSPATH，
+    //    会话结束缓存就被删掉（下次又得重推），也可能和其他会话/客户端互相删除。
+    //    因此：持久包只推一次，每次连接在本机设备端 cp 出运行副本（毫秒级，免去 700KB+ 重传）。
+    String packPath = "/data/local/tmp/easycontrol_" + SERVER_NAME + "_" + SERVER_VERSION + ".jar";
+    String remotePath = "/data/local/tmp/easycontrol_scrcpy_run_"
+      + (scid <= 0 ? "1" : Integer.toHexString(scid)) + ".jar";
+    byte[] serverJarBytes = getServerJarBytes();
+    boolean prepared = false;
+    try {
+      String r = adb.runAdbCmd("P=" + packPath + "; R=" + remotePath
+        + "; if [ -f \"$P\" ] && [ \"$(stat -c %s \"$P\" 2>/dev/null)\" = \"" + serverJarBytes.length + "\" ]"
+        + " && cp -f \"$P\" \"$R\" 2>/dev/null; then echo READY; else echo MISSING; fi");
+      prepared = r != null && r.contains("READY");
+    } catch (Exception ignored) {
+    }
+    if (!prepared) {
+      adb.pushFile(new ByteArrayInputStream(serverJarBytes), packPath, null);
+      String cpRes = "";
+      try {
+        cpRes = adb.runAdbCmd("cp -f " + packPath + " " + remotePath + " 2>/dev/null && echo READY");
+      } catch (Exception ignored) {
+      }
+      // 设备不支持 cp/stat 等 shell 命令时兜底：直接推送运行副本
+      if (cpRes == null || !cpRes.contains("READY")) {
+        adb.pushFile(new ByteArrayInputStream(serverJarBytes), remotePath, null);
+      }
+    }
 
     // 2. 计算 max_size（长边）。
+    //    自定义分辨率/PPI 配置只对空扩展屏、单应用投屏（虚拟屏）生效，镜像投屏忽略该配置。
     //    maxSize == 0 表示“跟随分辨率”：直接传 max_size=0 给 scrcpy（不缩放，视频尺寸等于捕获分辨率），
     //    单应用投屏时即等于虚拟屏分辨率，镜像时等于被控端主屏分辨率。
-    //    非 0 时：若单应用投屏启用了自定义分辨率，max_size 不得小于其长边，
+    //    非 0 时：若虚拟屏启用了自定义分辨率，max_size 不得小于其长边，
     //    否则 scrcpy 会按 max_size 把视频（及虚拟屏输出）缩小，导致自定义分辨率不生效。
     String singleApp = device.startApp == null ? "" : device.startApp;
     boolean hasCustomResolution = device.customResolutionOnConnect
       && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
     int maxSize = device.maxSize;
-    if (hasCustomResolution && device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
-      // 镜像模式：分辨率设置已填写时按长边限制编码输出（预检“降低/不降低”都会写入此处）
-      int customLong = Math.max(device.customResolutionWidth, device.customResolutionHeight);
-      maxSize = maxSize > 0 ? Math.min(maxSize, customLong) : customLong;
-    } else if (maxSize != 0 && hasCustomResolution) {
+    if (!isMirror && hasCustomResolution && maxSize != 0) {
       maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
     }
-    // 镜像投屏：被控端主屏可能是竖屏高分（如 1080x2400），会超出老设备解码器的高度上限
-    // （如骁龙410 仅支持 1920x1088）导致 OMX_ErrorHardware 黑屏。
-    // 动态检测本机解码器安全边长，镜像时把 max_size 限制到该值，让 server 先缩放再编码。
-    // 单应用投屏不动（尺寸由自定义分辨率控制，已验证正常）。
-    // 分辨率降级决策已上移到 Client 层：连接前预检被控端分辨率，若超过本机解码上限则弹框
-    // 询问用户，用户选择后的有效 max_size 通过 maxSizeOverride 传入，这里直接采用。
+    // 镜像/虚拟屏目标分辨率超过本机解码上限时，Client 层预检已按解码器最大边长等比降低，
+    // 并通过 maxSizeOverride 传入有效 max_size（自动降分辨率，仅简单提示，不再弹框）；
+    // 自定义分辨率/PPI 不参与镜像投屏。
     if (maxSizeOverride != null) maxSize = maxSizeOverride;
     // 拖拽自适应：视频尺寸须等于虚拟屏尺寸（1:1），max_size 必须为 0，否则 resize 后画面被 clamp
-    if (device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) maxSize = 0;
+    if (device.dragResize && !isMirror) maxSize = 0;
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;
@@ -163,10 +185,10 @@ public class ScrcpyStream {
        .append("send_device_meta=true ")
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
-    if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+    if (!isMirror) {
       // 空扩展屏 / 单应用投屏：新建虚拟显示。
       // singleApp 为空即"空扩展屏"（虚拟屏不启动任何应用）。
-      // 若启用了「连接时修改分辨率」，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
+      // 若启用了自定义分辨率，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
       // 自定义 PPI 通过 /dpi 附加。应用在连接后通过 TYPE_START_APP 控制消息启动。
       // 未配置 PPI（值为 0）时默认用本机（控制端）PPI，让虚拟屏显示密度与控制端一致。
       int dpi = device.ppi > 0 ? device.ppi
@@ -192,8 +214,8 @@ public class ScrcpyStream {
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
 
     // 4. 等待 server 起来并接受三个连接（LocalServerSocket accept 顺序：video, audio, control）
-    // 注意：ADB 的 localabstract 连接是主控端主动连，对应 server 的 accept
-    Thread.sleep(300);
+    // 注意：ADB 的 localabstract 连接是主控端主动连，对应 server 的 accept。
+    // 不再固定 sleep(300)：直接重试连接，server 就绪即刻进入，缩短冷启动等待
     videoStream = connectWithRetry(VIDEO_HIGH_WATER);
     byte[] dummy = new byte[1];
     if (sendDummyByte) videoStream.readByteArray(1); // 握手探测字节（若开启）
@@ -246,16 +268,33 @@ public class ScrcpyStream {
 
   private BufferStream connectWithRetry(long highWater, Adb useAdb) throws Exception {
     Exception last = null;
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 80; i++) {
       try {
         BufferStream stream = useAdb.localSocketForward(socketName, highWater);
         if (stream != null && !stream.isClosed()) return stream;
       } catch (Exception e) {
         last = e;
       }
-      Thread.sleep(150);
+      Thread.sleep(80);
     }
     throw new Exception("connect scrcpy server failed", last);
+  }
+
+  // 读取内置 server jar（缓存到进程内，避免每次连接重复读 assets/分配）
+  private static byte[] getServerJarBytes() throws Exception {
+    byte[] cached = serverJarCache;
+    if (cached != null) return cached;
+    synchronized (ScrcpyStream.class) {
+      if (serverJarCache != null) return serverJarCache;
+      try (InputStream is = AppData.applicationContext.getResources().openRawResource(R.raw.scrcpy_server);
+           ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+        serverJarCache = bos.toByteArray();
+        return serverJarCache;
+      }
+    }
   }
 
   private ByteBuffer readIntBytes(BufferStream stream, int size) throws Exception {

@@ -121,6 +121,7 @@
   <string name="device_ppi_hint">留空用本机PPI（当前 %1$d）；调整应用显示大小</string>
   <string name="device_use_local_resolution">本机分辨率/PPI</string>
   <string name="device_clear_resolution">清空分辨率配置</string>
+  <string name="device_resolution_scope">分辨率与 PPI 仅对空扩展屏、单应用投屏生效，镜像投屏不生效</string>
   <string name="device_adb_port">ADB 端口</string>
   <string name="device_server_port">服务端口</string>
 
@@ -232,12 +233,8 @@
   <string name="toast_no_browser">没有默认浏览器</string>
   <string name="toast_address_error">地址格式错误</string>
   <string name="toast_timeout">超时</string>
-  <!-- 镜像投屏分辨率超过本机解码上限时的询问 -->
-  <string name="reduce_title">画质提示</string>
-  <string name="reduce_message">被控端画面超过本机解码能力，是否降低画质以保证流畅？\n降低：画面最长边限制到 %1$d，更流畅但清晰度下降。\n不降低：保持原始画质，但解码能力不足时可能黑屏或花屏。</string>
-  <string name="reduce_yes">降低画质</string>
-  <string name="reduce_no">不降低，继续</string>
-  <string name="reduce_cancel">取消</string>
+  <!-- 目标分辨率超过本机解码上限：自动等比降低并提示 -->
+  <string name="reduce_toast">目标分辨率超出本机解码能力，已自动降低分辨率（最长边 %1$d）以保证流畅</string>
   <string name="toast_connect_server">连接被控端失败</string>
   <string name="toast_virtual_display_fail">安卓15后期版本不支持虚拟屏，可试adb root</string>
   <string name="toast_stream_closed">连接断开</string>
@@ -286,5 +283,6 @@
   <string name="cache_apk_install_missing">安装包不存在，已刷新列表</string>
   <string name="toast_install_local_cleaned">安装完成，已自动删除安装包</string>
   <string name="toast_install_local_kept">未完成安装，安装包已保留</string>
+  <string name="cast_congestion_hint">投屏持续积压，已自动跳过旧帧；若仍频繁卡顿，可在设备设置中降低最大大小或码率</string>
 
 </resources>

@@ -115,6 +115,12 @@ public class BufferStream {
     source.readInto(dst, offset, len, this::checkPendingOkay);
   }
 
+  // 零拷贝/尽量少拷贝地读取一帧视频数据（块内共享 slice，跨块才拼接）
+  public ByteBuffer readByteBuffer(int size) throws InterruptedException, IOException {
+    if (isClosed) throw new IOException("connection is closed");
+    return source.readByteBuffer(size, this::checkPendingOkay);
+  }
+
   public ByteBuffer readByteArrayBeforeClose() {
     return source.readByteArrayBeforeClose();
   }

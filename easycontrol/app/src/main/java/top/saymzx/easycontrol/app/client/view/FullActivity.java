@@ -213,7 +213,10 @@ public class FullActivity extends Activity implements SensorEventListener {
     byteBuffer.putInt(height);
     byteBuffer.flip();
     clientController.handleAction("updateMaxSize", byteBuffer, 0);
-    if (!device.customResolutionOnConnect && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent((float) width / height), 0);
+    // 自定义分辨率/PPI 只对扩展屏/单应用生效，镜像投屏忽略该配置，因此镜像仍可自适应分辨率
+    boolean customResolutionApplies = device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
+      && device.customResolutionOnConnect;
+    if (!customResolutionApplies && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent((float) width / height), 0);
     // 拖拽自适应：全屏时虚拟屏分辨率保持与控制端全屏（本机真实分辨率）一致
     if (device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
       android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();

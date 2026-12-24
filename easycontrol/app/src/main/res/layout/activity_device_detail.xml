@@ -233,6 +233,17 @@
           android:orientation="vertical"
           android:visibility="gone">
 
+          <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="2dp"
+            android:text="@string/device_resolution_scope"
+            android:textColor="@color/onCardBackgroundSecond"
+            android:textSize="@dimen/smallSmallFont" />
+
           <LinearLayout
             android:id="@+id/custom_resolution"
             android:layout_width="match_parent"

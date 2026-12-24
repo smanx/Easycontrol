@@ -57,6 +57,45 @@ public class BufferNew {
     }
   }
 
+  // 零拷贝读取：若当前队首块剩余字节足够，直接返回共享底层数组的 slice，不再复制到新数组；
+  // 跨块时才回退到拷贝拼接。视频帧走这条路可省掉一次 memcpy。
+  public synchronized ByteBuffer readByteBuffer(int len, Runnable onProgress) throws InterruptedException, IOException {
+    if (len < 0 || isClosed) throw new IOException("BufferNew error");
+    if (len == 0) return ByteBuffer.allocate(0);
+    ByteBuffer first = dataQueue.pollFirst();
+    if (first == null) first = dataQueue.takeFirst();
+    if (isClosed) throw new IOException("BufferNew error");
+    if (first.remaining() >= len) {
+      ByteBuffer slice = first.slice();
+      slice.limit(len);
+      first.position(first.position() + len);
+      sizeBytes -= len;
+      if (first.hasRemaining()) dataQueue.offerFirst(first);
+      if (onProgress != null) onProgress.run();
+      return slice;
+    }
+    // 跨块回退：一次性拷贝拼接成连续 ByteBuffer
+    byte[] out = new byte[len];
+    int pos = 0;
+    ByteBuffer chunk = first;
+    while (pos < len) {
+      if (chunk == null) {
+        chunk = dataQueue.takeFirst();
+        if (isClosed) throw new IOException("BufferNew error");
+      }
+      int take = Math.min(chunk.remaining(), len - pos);
+      if (take > 0) {
+        chunk.get(out, pos, take);
+        pos += take;
+        sizeBytes -= take;
+      }
+      if (chunk.hasRemaining()) dataQueue.offerFirst(chunk);
+      chunk = null;
+      if (onProgress != null) onProgress.run();
+    }
+    return ByteBuffer.wrap(out);
+  }
+
   public synchronized ByteBuffer readNext() throws InterruptedException, IOException {
     if (isClosed) throw new IOException("BufferNew error");
     ByteBuffer byteBuffer = dataQueue.takeFirst();
