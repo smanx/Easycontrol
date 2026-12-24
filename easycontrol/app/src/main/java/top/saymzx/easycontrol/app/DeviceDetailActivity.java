@@ -95,9 +95,9 @@ public class DeviceDetailActivity extends Activity {
     activityDeviceDetailBinding.connectOpDelay.setText(String.valueOf(device.connectOpDelay));
     activityDeviceDetailBinding.closeDelay.setText(String.valueOf(device.closeDelay));
     activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
-    activityDeviceDetailBinding.customResolution.setVisibility(device.customResolutionOnConnect ? View.VISIBLE : View.GONE);
-    activityDeviceDetailBinding.customResolutionWidth.setText(String.valueOf(device.customResolutionWidth));
-    activityDeviceDetailBinding.customResolutionHeight.setText(String.valueOf(device.customResolutionHeight));
+    // 宽高都填写时自动生效，留空显示为空
+    activityDeviceDetailBinding.customResolutionWidth.setText(device.customResolutionWidth > 0 ? String.valueOf(device.customResolutionWidth) : "");
+    activityDeviceDetailBinding.customResolutionHeight.setText(device.customResolutionHeight > 0 ? String.valueOf(device.customResolutionHeight) : "");
     // 连接后/断开后 ADB 电源操作互斥数组：亮屏↔熄屏、锁屏↔解锁，各区两组
     final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cWakeCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
     final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cSleepCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
@@ -109,19 +109,28 @@ public class DeviceDetailActivity extends Activity {
     final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dUnlockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
     // ===== 连接时操作：只放 scrcpy 工具启动参数（连接发起那一刻下发给工具） =====
     activityDeviceDetailBinding.layoutOnConnect.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_custom_resolution_on_connect), getString(R.string.device_custom_resolution_on_connect_detail), device.customResolutionOnConnect, isChecked -> activityDeviceDetailBinding.customResolution.setVisibility(isChecked ? View.VISIBLE : View.GONE)).getRoot(), 0);
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_wake_on_connect), getString(R.string.device_wake_on_connect_detail), device.wakeOnConnect, isChecked -> device.wakeOnConnect = isChecked).getRoot());
     // 连接时关闭背光：scrcpy 原生 SET_DISPLAY_POWER(false)，连接就绪后下发给工具，属启动参数
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_light_off_on_connect), getString(R.string.device_light_off_on_connect_detail), device.lightOffOnConnect, isChecked -> device.lightOffOnConnect = isChecked).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_drag_resize), getString(R.string.device_drag_resize_detail), device.dragResize, isChecked -> device.dragResize = isChecked).getRoot());
     String followResolutionText = getString(R.string.device_max_size_follow);
-    String[] maxSizeList = new String[]{followResolutionText, "2560", "1920", "1600", "1280", "1024", "800"};
+    // 选项里补上预检持久化的任意最大边长（如本机解码上限），避免 spinner 无匹配项显示空白
+    ArrayList<String> maxSizeList = new ArrayList<>();
+    maxSizeList.add(followResolutionText);
+    Collections.addAll(maxSizeList, "2560", "1920", "1600", "1280", "1024", "800");
+    if (device.maxSize > 0 && !maxSizeList.contains(String.valueOf(device.maxSize))) {
+      maxSizeList.add(String.valueOf(device.maxSize));
+      Collections.sort(maxSizeList.subList(1, maxSizeList.size()), (a, b) -> Integer.compare(Integer.parseInt(b), Integer.parseInt(a)));
+    }
     ArrayAdapter<String> maxSizeAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxSizeList);
     ArrayAdapter<String> maxFpsAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxFpsList);
     ArrayAdapter<String> maxVideoBitAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxVideoBitList);
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_is_audio), getString(R.string.device_is_audio_detail), device.isAudio, isChecked -> device.isAudio = isChecked).getRoot());
     String maxSizeConfig = device.maxSize == 0 ? followResolutionText : String.valueOf(device.maxSize);
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_size), getString(R.string.device_max_size_detail), maxSizeConfig, maxSizeAdapter, str -> device.maxSize = followResolutionText.equals(str) ? 0 : Integer.parseInt(str)).getRoot());
+    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_size), getString(R.string.device_max_size_detail), maxSizeConfig, maxSizeAdapter, str -> {
+      int val = followResolutionText.equals(str) ? 0 : Integer.parseInt(str);
+      device.maxSize = val;
+    }).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_fps), getString(R.string.device_max_fps_detail), String.valueOf(device.maxFps), maxFpsAdapter, str -> device.maxFps = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_video_bit), getString(R.string.device_max_video_bit_detail), String.valueOf(device.maxVideoBit), maxVideoBitAdapter, str -> device.maxVideoBit = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_h265), getString(R.string.device_use_h265_detail), device.useH265, isChecked -> device.useH265 = isChecked).getRoot());
@@ -212,6 +221,23 @@ public class DeviceDetailActivity extends Activity {
   private void setListener() {
     activityDeviceDetailBinding.backButton.setOnClickListener(v -> finish());
     activityDeviceDetailBinding.buttonScan.setOnClickListener(v -> scanAddress());
+    // 一键填入当前本机（控制端）真实分辨率和 PPI（宽高都填写后自动生效）
+    activityDeviceDetailBinding.buttonUseLocalResolution.setOnClickListener(v -> {
+      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+      activityDeviceDetailBinding.customResolutionWidth.setText(String.valueOf(dm.widthPixels));
+      activityDeviceDetailBinding.customResolutionHeight.setText(String.valueOf(dm.heightPixels));
+      activityDeviceDetailBinding.ppi.setText(String.valueOf(dm.densityDpi));
+    });
+    // 一键清空分辨率配置：清空宽高与 PPI，宽高为空即自动不生效
+    activityDeviceDetailBinding.buttonClearResolution.setOnClickListener(v -> {
+      activityDeviceDetailBinding.customResolutionWidth.setText("");
+      activityDeviceDetailBinding.customResolutionHeight.setText("");
+      activityDeviceDetailBinding.ppi.setText("");
+      device.customResolutionOnConnect = false;
+      device.customResolutionWidth = 0;
+      device.customResolutionHeight = 0;
+      device.ppi = 0;
+    });
     // 设置确认按钮监听
     activityDeviceDetailBinding.ok.setOnClickListener(v -> {
       if (configPkg == null) {
@@ -224,22 +250,21 @@ public class DeviceDetailActivity extends Activity {
         }
         device.name = name;
         device.address = device.isLinkDevice() ? device.uuid : address;
-          String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
-        try { device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr); } catch (NumberFormatException e) { device.ppi = 0; }
-        if (device.ppi < 0) device.ppi = 0;
         device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
       }
-      // 自定义分辨率（两种模式都要）
-      String width = String.valueOf(activityDeviceDetailBinding.customResolutionWidth.getText());
-      String height = String.valueOf(activityDeviceDetailBinding.customResolutionHeight.getText());
-      device.customResolutionOnConnect = false;
-      if (activityDeviceDetailBinding.customResolution.getVisibility() != View.GONE
-          && !width.equals("") && !height.equals("")
-          && Integer.parseInt(width) >= 500 && Integer.parseInt(height) >= 500) {
-        device.customResolutionOnConnect = true;
-        device.customResolutionWidth = Integer.parseInt(width);
-        device.customResolutionHeight = Integer.parseInt(height);
-      }
+      // PPI：普通设备与 APP 独立配置都保存
+      String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
+      try { device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr); } catch (NumberFormatException e) { device.ppi = 0; }
+      if (device.ppi < 0) device.ppi = 0;
+      // 自定义分辨率（两种模式都要）：宽高都填写且合法时自动生效；任一为空则不生效
+      String width = String.valueOf(activityDeviceDetailBinding.customResolutionWidth.getText()).trim();
+      String height = String.valueOf(activityDeviceDetailBinding.customResolutionHeight.getText()).trim();
+      int w = 0, h = 0;
+      try { if (!width.isEmpty()) w = Integer.parseInt(width); } catch (NumberFormatException ignored) {}
+      try { if (!height.isEmpty()) h = Integer.parseInt(height); } catch (NumberFormatException ignored) {}
+      device.customResolutionWidth = w;
+      device.customResolutionHeight = h;
+      device.customResolutionOnConnect = w > 0 && h > 0;
       // 连接操作延迟：0-60 秒，非法或空回退默认 2 秒
       String connDelayStr = String.valueOf(activityDeviceDetailBinding.connectOpDelay.getText()).trim();
       try {
@@ -266,6 +291,13 @@ public class DeviceDetailActivity extends Activity {
       // 更新数据库
       if (isNew) AppData.dbHelper.insert(device);
       else AppData.dbHelper.update(device);
+      // 同步内存设备列表，确保修改的分辨率等配置立即生效
+      for (int i = 0; i < AdbTools.devicesList.size(); i++) {
+        if (AdbTools.devicesList.get(i).uuid.equals(device.uuid)) {
+          AdbTools.devicesList.set(i, device);
+          break;
+        }
+      }
       Intent intent = new Intent();
       intent.setAction(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
       sendBroadcast(intent);

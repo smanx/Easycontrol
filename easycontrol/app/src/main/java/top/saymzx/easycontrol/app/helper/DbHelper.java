@@ -14,8 +14,11 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
+  // 升到 34：移除分辨率预检标记 resolutionChecked（改用分辨率宽高是否已填写判断）
+  // 升到 33：分辨率开关移除，宽高均填写才自动生效；旧版未启用自定义分辨率的设备清空宽高
+  // 升到 32：新增分辨率预检已决策标记 resolutionChecked（下次投屏跳过预检弹窗）
   // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
-  private static final int version = 31;
+  private static final int version = 34;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -90,7 +93,14 @@ public class DbHelper extends SQLiteOpenHelper {
       // 新建新表
       onCreate(db);
       // 将数据搬移至新表
-      for (Device device : devices) db.insert(tableName, null, getValues(device));
+      for (Device device : devices) {
+        // 新模型下未启用自定义分辨率即表示宽高为空
+        if (!device.customResolutionOnConnect) {
+          device.customResolutionWidth = 0;
+          device.customResolutionHeight = 0;
+        }
+        db.insert(tableName, null, getValues(device));
+      }
       // 删除旧表
       db.execSQL("drop table tempTable");
     }
@@ -532,8 +542,8 @@ public class DbHelper extends SQLiteOpenHelper {
       else if (o.optBoolean("lightOnClose", false)) d.wakeOnCloseAdb = true;
     }
     d.closeDelay = o.optInt("closeDelay", 2);
-    d.customResolutionWidth = o.optInt("customResolutionWidth", 1080);
-    d.customResolutionHeight = o.optInt("customResolutionHeight", 2400);
+    d.customResolutionWidth = o.optInt("customResolutionWidth", 0);
+    d.customResolutionHeight = o.optInt("customResolutionHeight", 0);
     d.smallX = o.optInt("smallX", 200);
     d.smallY = o.optInt("smallY", 200);
     d.smallLength = o.optInt("smallLength", 800);

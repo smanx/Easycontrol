@@ -82,6 +82,20 @@ public class CastActivity extends Activity {
     });
   }
 
+  @Override
+  protected void onResume() {
+    super.onResume();
+    // 返回本页时重新从数据库读取设备配置，避免使用旧快照（如刚修改分辨率后立即投屏）
+    if (device != null) {
+      Device latest = AppData.dbHelper.getByUUID(device.uuid);
+      if (latest != null) {
+        device = latest;
+        deviceName = latest.name;
+        if (binding != null) binding.castDeviceName.setText(deviceName);
+      }
+    }
+  }
+
   private void loadApps() {
     binding.loadingHint.setVisibility(View.VISIBLE);
     AdbTools.getAppList(device, output -> {
@@ -297,6 +311,9 @@ public class CastActivity extends Activity {
 
   /** 组装本次投屏的临时设备配置并投屏 */
   private void startCast(int mode, String pkg, String appName) {
+    // 每次投屏前重新读取设备配置，确保刚修改的分辨率、预检写入结果立即生效
+    Device latest = AppData.dbHelper.getByUUID(device.uuid);
+    if (latest != null) device = latest;
     // 每次投屏都创建一个独立实例（随机 uuid），同一设备可同时存在多个投屏，互不覆盖
     Device d = device.clone(String.valueOf(java.util.UUID.randomUUID()));
     d.ephemeral = true;

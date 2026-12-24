@@ -54,8 +54,9 @@ public class Device {
   public boolean unlockOnCloseAdb = false;   // 断开后解锁
   // 断开时操作延迟（秒）：断开后等待 server cleanUp 完成再判断屏幕状态，默认 2 秒
   public int closeDelay = 2;
-  public int customResolutionWidth = 1080;
-  public int customResolutionHeight = 2400;
+  // 宽高都留空时默认不生效；宽高都填写后自动生效（0 表示该参数为空）
+  public int customResolutionWidth = 0;
+  public int customResolutionHeight = 0;
   public int smallX = 200;
   public int smallY = 200;
   public int smallLength = 800;

@@ -52,7 +52,7 @@ public final class Setting {
 
   // ===== 性能信息 HUD：开关、横竖样式、拖动位置 =====
   public boolean getPerfHudEnabled() {
-    return sharedPreferences.getBoolean("perfHudEnabled", true);
+    return sharedPreferences.getBoolean("perfHudEnabled", false);
   }
 
   public void setPerfHudEnabled(boolean value) {

@@ -82,11 +82,14 @@ public class ScrcpyStream {
     //    非 0 时：若单应用投屏启用了自定义分辨率，max_size 不得小于其长边，
     //    否则 scrcpy 会按 max_size 把视频（及虚拟屏输出）缩小，导致自定义分辨率不生效。
     String singleApp = device.startApp == null ? "" : device.startApp;
+    boolean hasCustomResolution = device.customResolutionOnConnect
+      && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
     int maxSize = device.maxSize;
-    if (maxSize != 0
-      && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
-      && device.customResolutionOnConnect
-      && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
+    if (hasCustomResolution && device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+      // 镜像模式：分辨率设置已填写时按长边限制编码输出（预检“降低/不降低”都会写入此处）
+      int customLong = Math.max(device.customResolutionWidth, device.customResolutionHeight);
+      maxSize = maxSize > 0 ? Math.min(maxSize, customLong) : customLong;
+    } else if (maxSize != 0 && hasCustomResolution) {
       maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
     }
     // 镜像投屏：被控端主屏可能是竖屏高分（如 1080x2400），会超出老设备解码器的高度上限
@@ -164,7 +167,7 @@ public class ScrcpyStream {
         nd.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
         // flex_display 允许运行时 TYPE_RESIZE_DISPLAY 改变虚拟屏尺寸（否则 server 拒绝 resize）
         cmd.append("flex_display=true ");
-      } else if (device.customResolutionOnConnect && device.customResolutionWidth >= 500 && device.customResolutionHeight >= 500) {
+      } else if (device.customResolutionOnConnect && device.customResolutionWidth > 0 && device.customResolutionHeight > 0) {
         nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
       }
       if (dpi > 0) nd.append('/').append(dpi);

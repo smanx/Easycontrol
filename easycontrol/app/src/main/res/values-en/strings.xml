@@ -119,6 +119,8 @@
   <string name="toast_get_apps_empty">No apps found</string>
   <string name="device_ppi">PPI (pixel density)</string>
   <string name="device_ppi_hint">Empty for local PPI (currently %1$d); adjust app display size</string>
+  <string name="device_use_local_resolution">Local resolution/PPI</string>
+  <string name="device_clear_resolution">Clear resolution</string>
   <string name="device_adb_port">ADB Port</string>
   <string name="device_server_port">Server Port</string>
 
@@ -235,6 +237,7 @@
   <string name="reduce_message">The device screen exceeds this phone\'s decoding capability. Reduce quality for smoother playback?\nReduce: limit the longest side to %1$d (smoother, lower clarity).\nKeep: preserve original quality, but may show black or corrupted frames if decoding fails.</string>
   <string name="reduce_yes">Reduce quality</string>
   <string name="reduce_no">Keep and continue</string>
+  <string name="reduce_cancel">Cancel</string>
   <string name="toast_connect_server">Failed to connect</string>
   <string name="toast_virtual_display_fail">Late Android 15 builds do not support virtual display; try adb root</string>
   <string name="toast_stream_closed">Disconnected</string>
