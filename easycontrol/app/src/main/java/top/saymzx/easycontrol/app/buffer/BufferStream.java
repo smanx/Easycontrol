@@ -110,6 +110,13 @@ public class BufferStream {
     return result;
   }
 
+  // 直接读入复用数组，减少流式读取的临时对象分配
+  public void readInto(byte[] dst, int offset, int len) throws InterruptedException, IOException {
+    if (isClosed) throw new IOException("connection is closed");
+    source.readInto(dst, offset, len);
+    checkPendingOkay();
+  }
+
   public ByteBuffer readByteArrayBeforeClose() {
     return source.readByteArrayBeforeClose();
   }

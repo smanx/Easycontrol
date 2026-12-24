@@ -27,6 +27,8 @@ public class ScrcpyStream {
   private final boolean ownAdb; // adb 是否为本实例独占（独立 newAdb），close 时才可安全关闭
   // 控制通道走独立 ADB 连接：与 video/audio 的大流量物理隔离，降低操控延迟
   private final Adb controlAdb;
+  // 音频单独走独立 ADB 连接：避免大流量视频帧挤占同一 handleIn/TCP，降低音频抖动
+  private final Adb audioAdb;
   private final BufferStream serverShell;
   public final BufferStream videoStream;
   public final BufferStream audioStream;
@@ -58,7 +60,7 @@ public class ScrcpyStream {
     // 若用 connectADB 的共享连接，关一个实例的 serverShell/stream 会让其他实例的流一并被判定断开。
     Adb tmpAdb = null;
     try {
-      tmpAdb = AdbTools.newAdb(device);
+      tmpAdb = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
     } catch (Exception ignored) {
     }
     ownAdb = tmpAdb != null;
@@ -66,10 +68,19 @@ public class ScrcpyStream {
     // 控制通道独立连接：失败则回退到实例 adb，保证功能可用（只是没有分离收益）
     Adb tmpControl = null;
     try {
-      tmpControl = AdbTools.newAdb(device);
+      tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
     } catch (Exception ignored) {
     }
     controlAdb = tmpControl == null ? adb : tmpControl;
+    // 音频也走独立 ADB 连接（失败回退共享 adb；未启用音频时不额外建连接）
+    Adb tmpAudio = null;
+    if (withAudio) {
+      try {
+        tmpAudio = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA);
+      } catch (Exception ignored) {
+      }
+    }
+    audioAdb = tmpAudio == null ? adb : tmpAudio;
     String remotePath = "/data/local/tmp/" + SERVER_NAME + ".jar";
 
     // 1. 推送 server jar（每次强制推送，保证版本一致）
@@ -187,7 +198,7 @@ public class ScrcpyStream {
     byte[] dummy = new byte[1];
     if (sendDummyByte) videoStream.readByteArray(1); // 握手探测字节（若开启）
 
-    audioStream = withAudio ? connectWithRetry(AUDIO_HIGH_WATER) : null;
+    audioStream = withAudio ? connectWithRetry(AUDIO_HIGH_WATER, audioAdb) : null;
     if (audioStream != null && sendDummyByte) audioStream.readByteArray(1);
 
     // control 走独立 ADB 连接，与 video/audio 物理隔离
@@ -220,10 +231,10 @@ public class ScrcpyStream {
   private static final boolean sendDummyByte = false;
 
   // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界积压导致延迟累积。
-  // video：约 2 帧（1080p 单帧通常 20~100KB）；audio(raw)：约 8 包 × 4096B（≈170ms 上限，
+  // video：约 1~2 帧（1080p 单帧通常 20~100KB）；audio(raw)：约 3 包 × 4096B（≈64ms 上限，
   // 配合 ScrcpyPlayer 的丢最老帧策略，把音频延迟钳制在低位）。control 不背压（传 0）。
-  private static final long VIDEO_HIGH_WATER = 256 * 1024L;
-  private static final long AUDIO_HIGH_WATER = 32 * 1024L;
+  private static final long VIDEO_HIGH_WATER = 128 * 1024L;
+  private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {
     return connectWithRetry(0, adb);
@@ -281,6 +292,7 @@ public class ScrcpyStream {
     // 独立的控制连接用完后关闭（共享的 adb 由缓存统一管理，不在这里关）
     // 实例独立 ADB 连接，关闭实例时一并释放，避免泄漏（共享缓存连接由 AdbTools 统一管理，不在这里关）
     if (controlAdb != null && controlAdb != adb) controlAdb.close();
+    if (audioAdb != null && audioAdb != adb) audioAdb.close();
     if (ownAdb && adb != null) adb.close();
   }
 }

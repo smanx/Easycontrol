@@ -146,6 +146,25 @@ public class ClientStream {
     return readByteArrayFromVideo(size);
   }
 
+  // 触控事件直接编码为 scrcpy injectTouch 包：避免控制端中间协议二次编码与多余分配
+  public ByteBuffer encodeTouch(int action, long pointerId, float nx, float ny) {
+    if (scrcpyStream == null) return null;
+    int w = scrcpyStream.videoWidth;
+    int h = scrcpyStream.videoHeight;
+    if (w <= 0 || h <= 0) return null;
+    int x = Math.round(nx * w);
+    int y = Math.round(ny * h);
+    float pressure = (action == android.view.MotionEvent.ACTION_UP) ? 0f : 1f;
+    int actionButton = (action == android.view.MotionEvent.ACTION_DOWN
+      || action == android.view.MotionEvent.ACTION_UP)
+      ? android.view.MotionEvent.BUTTON_PRIMARY : 0;
+    return ScrcpyProtocol.injectTouch(action, pointerId, x, y, w, h, pressure, actionButton, 0);
+  }
+
+  public void writeScrcpyControl(ByteBuffer data) throws Exception {
+    if (scrcpyStream != null) scrcpyStream.writeControl(data);
+  }
+
   // 把旧的 ControlPacket 命令翻译成 scrcpy control 消息
   public void writeToMain(ByteBuffer byteBuffer) throws Exception {
     if (scrcpyStream == null) return;

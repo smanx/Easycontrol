@@ -16,6 +16,8 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 
 public class AdbTools {
   private static final HashMap<String, Adb> allAdbConnect = new HashMap<>();
+  // 投屏串流使用的 ADB 单包上限：比文件传输的 1MB 小，避免一次灌入多帧削弱流控、增加画面/音频缓冲延迟
+  public static final int CAST_ADB_MAX_DATA = 64 * 1024;
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 
@@ -33,8 +35,13 @@ public class AdbTools {
   // 新建一条独立 ADB 连接（不进缓存）。用于 scrcpy 控制通道分离：
   // 让 control 走独立的 TCP 连接，避免被 video/audio 的大流量和 OKAY 包队头阻塞，降低操控延迟。
   public static Adb newAdb(Device device) throws Exception {
+    return newAdb(device, 0);
+  }
+
+  // maxData：TCP ADB 声明的最大包大小；0=默认（文件传输用 1MB；投屏应传 CAST_ADB_MAX_DATA）
+  public static Adb newAdb(Device device, int maxData) throws Exception {
     if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
-    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair);
+    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData);
   }
 
   public static void runOnceCmd(Device device, String cmd, MyInterface.MyFunctionBoolean handle) {

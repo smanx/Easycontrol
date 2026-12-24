@@ -1,7 +1,9 @@
 package top.saymzx.easycontrol.app.scrcpy;
 
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Process;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
@@ -50,10 +52,26 @@ public class ScrcpyPlayer {
   private final Thread controlThread;
 
   // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
-  // 容量较小（16 帧）：硬解跟得上时队列接近空，不会积压；万一解码临时变慢，最多缓冲 16 帧，
-  // 且 put 阻塞天然形成背压，不会无限增长。
+  // 容量 6 帧；超出拥塞阈值（队列 >=4 或最老帧等待 >120ms）时进入"丢到下一个关键帧"模式并请求 IDR，
+  // 避免异常时画面延迟累积到数百毫秒。正常硬解下队列接近空，不会触发。
+  private static final int VIDEO_QUEUE_CAPACITY = 6;
+  private static final int VIDEO_QUEUE_CONGESTION_DEPTH = 4;
+  private static final long VIDEO_QUEUE_MAX_AGE_NS = 120_000_000L;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> videoFrameQueue =
-    new java.util.concurrent.ArrayBlockingQueue<>(16);
+    new java.util.concurrent.ArrayBlockingQueue<>(VIDEO_QUEUE_CAPACITY);
+  // 视频帧/缓冲区复用池，避免每帧分配 byte[] 和 Frame 导致 GC 抖动
+  private final Object videoPoolLock = new Object();
+  private final java.util.ArrayList<byte[]> videoBufferPool = new java.util.ArrayList<>();
+  private long videoBufferPoolBytes = 0;
+  private static final int VIDEO_BUFFER_POOL_MAX_COUNT = 6;
+  private static final long VIDEO_BUFFER_POOL_MAX_BYTES = 3 * 1024 * 1024L;
+  private final java.util.concurrent.ConcurrentLinkedQueue<ScrcpyProtocol.Frame> videoFramePool =
+    new java.util.concurrent.ConcurrentLinkedQueue<>();
+  private static final int VIDEO_FRAME_POOL_MAX_COUNT = 16;
+  private volatile boolean droppingUntilKeyFrame = false;
+  private long lastKeyframeRequestMs = 0;
+  // 视频帧头复用缓冲（仅 videoReceiveLoop 线程使用）
+  private final ByteBuffer videoHeaderBuf = ByteBuffer.wrap(new byte[12]);
   // 音频编码模式（AAC/OPUS）：单帧槽位丢弃积压只留最新（每帧独立可解码，丢弃无害）。
   private final Object audioLock = new Object();
   private ScrcpyProtocol.Frame latestAudioFrame = null;
@@ -69,25 +87,84 @@ public class ScrcpyPlayer {
    * 统一读取一个视频数据块：可能是 session meta（尺寸变化）或普通帧。
    * 返回 null 表示读到 session meta（已处理尺寸）。
    */
+  private ScrcpyProtocol.Frame obtainVideoFrame(int size) {
+    byte[] buffer = null;
+    synchronized (videoPoolLock) {
+      for (int i = 0; i < videoBufferPool.size(); i++) {
+        byte[] candidate = videoBufferPool.get(i);
+        if (candidate.length >= size) {
+          buffer = candidate;
+          videoBufferPool.remove(i);
+          videoBufferPoolBytes -= candidate.length;
+          break;
+        }
+      }
+    }
+    if (buffer == null) buffer = new byte[size];
+    ScrcpyProtocol.Frame f = videoFramePool.poll();
+    if (f == null) f = new ScrcpyProtocol.Frame();
+    f.data = buffer;
+    f.size = size;
+    f.ptsAndFlags = 0;
+    f.enqueueTimeNs = 0;
+    return f;
+  }
+
+  private void recycleVideoFrame(ScrcpyProtocol.Frame f) {
+    if (f == null) return;
+    byte[] buffer = f.data;
+    f.data = null;
+    f.size = 0;
+    f.ptsAndFlags = 0;
+    f.enqueueTimeNs = 0;
+    if (videoFramePool.size() < VIDEO_FRAME_POOL_MAX_COUNT) videoFramePool.offer(f);
+    if (buffer != null) {
+      synchronized (videoPoolLock) {
+        if (videoBufferPool.size() < VIDEO_BUFFER_POOL_MAX_COUNT
+          && videoBufferPoolBytes + buffer.length <= VIDEO_BUFFER_POOL_MAX_BYTES) {
+          videoBufferPool.add(buffer);
+          videoBufferPoolBytes += buffer.length;
+        }
+      }
+    }
+  }
+
+  private void clearVideoQueue() {
+    ScrcpyProtocol.Frame f;
+    while ((f = videoFrameQueue.poll()) != null) recycleVideoFrame(f);
+  }
+
+  private void requestKeyframe(long nowMs) {
+    if (nowMs - lastKeyframeRequestMs > 500) {
+      lastKeyframeRequestMs = nowMs;
+      sendControl(ScrcpyProtocol.resetVideo());
+    }
+  }
+
   private ScrcpyProtocol.Frame readVideoBlock(BufferStream bs) throws Exception {
-    // 读 12 字节头
-    byte[] head = bs.readByteArray(12).array();
-    ByteBuffer bb = ByteBuffer.wrap(head);
-    long first = bb.getInt() & 0xFFFFFFFFL; // 前 4 字节
+    // 读 12 字节头（复用缓冲区，避免每帧分配）
+    byte[] header = videoHeaderBuf.array();
+    bs.readInto(header, 0, 12);
+    videoHeaderBuf.clear();
+    long first = videoHeaderBuf.getInt() & 0xFFFFFFFFL; // 前 4 字节
     // session meta: 前 4 字节 = 0x80000000 (最高位 1)
     if ((first & 0x80000000L) != 0) {
-      int width = bb.getInt();
-      int height = bb.getInt();
+      int width = videoHeaderBuf.getInt();
+      int height = videoHeaderBuf.getInt();
       onNewSession(width, height);
       return null;
     }
     // 普通帧：前 8 字节是 ptsAndFlags，后 4 字节是 size
-    long ptsAndFlags = (first << 32) | (bb.getInt() & 0xFFFFFFFFL);
-    int size = bb.getInt();
-    byte[] data = bs.readByteArray(size).array();
-    ScrcpyProtocol.Frame f = new ScrcpyProtocol.Frame();
+    long ptsAndFlags = (first << 32) | (videoHeaderBuf.getInt() & 0xFFFFFFFFL);
+    int size = videoHeaderBuf.getInt();
+    ScrcpyProtocol.Frame f = obtainVideoFrame(size);
+    try {
+      bs.readInto(f.data, 0, size);
+    } catch (Exception e) {
+      recycleVideoFrame(f);
+      throw e;
+    }
     f.ptsAndFlags = ptsAndFlags;
-    f.data = data;
     return f;
   }
 
@@ -133,13 +210,13 @@ public class ScrcpyPlayer {
     this.turnScreenOff = turnScreenOff;
     this.currentWidth = stream.videoWidth;
     this.currentHeight = stream.videoHeight;
-    playThread = new HandlerThread("scrcpy_play", Thread.MAX_PRIORITY);
+    playThread = new HandlerThread("scrcpy_play", Process.THREAD_PRIORITY_URGENT_DISPLAY);
     playThread.start();
     playHandler = new Handler(playThread.getLooper());
 
     // 读第一帧视频（config 帧）作为 csd
     ScrcpyProtocol.Frame firstVideo = readFrame(stream.videoStream);
-    ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data);
+    ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
     // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
@@ -163,7 +240,7 @@ public class ScrcpyPlayer {
     ScrcpyAudioDecoder tmpAudio = null;
     if (withAudio && stream.audioStream != null) {
       // 音频回调用独立 HandlerThread，避免 WRITE_BLOCKING 阻塞视频渲染回调
-      audioPlayThread = new HandlerThread("scrcpy_audio_play", Thread.MAX_PRIORITY);
+      audioPlayThread = new HandlerThread("scrcpy_audio_play", Process.THREAD_PRIORITY_URGENT_AUDIO);
       audioPlayThread.start();
       audioPlayHandler = new Handler(audioPlayThread.getLooper());
       ByteBuffer audioCsd = null;
@@ -208,21 +285,46 @@ public class ScrcpyPlayer {
         if (f.isConfig()) {
           if (waitingConfig && pendingReset.get()) {
             // 新 config 帧：用新尺寸 + 新 csd 重建解码器
-            videoDecoder.reset(pendingWidth, pendingHeight, ByteBuffer.wrap(f.data), null);
+            videoDecoder.reset(pendingWidth, pendingHeight, ByteBuffer.wrap(f.data, 0, f.size), null);
             pendingReset.set(false);
             waitingConfig = false;
             // 重建解码器后清空旧帧队列：旧帧属于旧参考链/旧尺寸，必须丢弃
-            videoFrameQueue.clear();
+            clearVideoQueue();
+            droppingUntilKeyFrame = false;
           }
+          recycleVideoFrame(f);
           continue;
         }
         // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
-        videoBytes.addAndGet(f.data.length + 12L);
-        // 关键：不丢弃中间帧，按序入队。H.264 的 P 帧依赖前面的参考帧，
-        // 丢弃中间帧会导致解码器参考链断裂 → 花屏（浏览器滚动时全是 P 帧，必然花屏）。
-        // 用带超时的 put，队列满时短暂阻塞形成背压（硬解正常时不会发生），close 时可退出。
-        while (!closed && !videoFrameQueue.offer(f, 100, TimeUnit.MILLISECONDS)) {
-          if (Thread.interrupted()) break;
+        videoBytes.addAndGet(f.size + 12L);
+        long nowNs = System.nanoTime();
+        // 低延迟追赶：队列过深或最老帧等待过久时，丢到下一个关键帧并请求 server 发 IDR。
+        // 不随意丢单个 P 帧，避免参考链断裂花屏；下一个关键帧会完整重建画面。
+        ScrcpyProtocol.Frame oldest = videoFrameQueue.peek();
+        boolean congested = videoFrameQueue.size() >= VIDEO_QUEUE_CONGESTION_DEPTH
+          || (oldest != null && oldest.enqueueTimeNs > 0 && nowNs - oldest.enqueueTimeNs > VIDEO_QUEUE_MAX_AGE_NS);
+        if (!droppingUntilKeyFrame && congested) {
+          droppingUntilKeyFrame = true;
+          clearVideoQueue();
+          requestKeyframe(System.currentTimeMillis());
+        }
+        if (droppingUntilKeyFrame) {
+          if (f.isKeyFrame()) {
+            droppingUntilKeyFrame = false;
+            f.enqueueTimeNs = nowNs;
+            if (!videoFrameQueue.offer(f)) recycleVideoFrame(f);
+          } else {
+            recycleVideoFrame(f);
+          }
+          continue;
+        }
+        f.enqueueTimeNs = nowNs;
+        if (!videoFrameQueue.offer(f)) {
+          // 队列满（极少数情况）：进入丢帧等关键帧，避免阻塞接收线程导致网络侧积压
+          recycleVideoFrame(f);
+          droppingUntilKeyFrame = true;
+          clearVideoQueue();
+          requestKeyframe(System.currentTimeMillis());
         }
       }
     } catch (Exception e) {
@@ -235,7 +337,11 @@ public class ScrcpyPlayer {
       while (!closed && !Thread.interrupted()) {
         ScrcpyProtocol.Frame f = videoFrameQueue.poll(100, TimeUnit.MILLISECONDS);
         if (f == null) continue;
-        videoDecoder.decode(ByteBuffer.wrap(f.data), f.pts());
+        try {
+          videoDecoder.decode(ByteBuffer.wrap(f.data, 0, f.size), f.pts());
+        } finally {
+          recycleVideoFrame(f);
+        }
       }
     } catch (InterruptedException ignored) {
     } catch (Exception e) {
@@ -318,6 +424,7 @@ public class ScrcpyPlayer {
     ScrcpyProtocol.Frame f = new ScrcpyProtocol.Frame();
     f.ptsAndFlags = ptsAndFlags;
     f.data = data;
+    f.size = data.length;
     return f;
   }
 
@@ -366,7 +473,7 @@ public class ScrcpyPlayer {
     closed = true;
     playThread.quitSafely();
     if (audioPlayThread != null) audioPlayThread.quitSafely();
-    videoFrameQueue.clear();
+    clearVideoQueue();
     rawAudioQueue.clear();
     synchronized (audioLock) { audioLock.notifyAll(); }
     if (videoDecoder != null) videoDecoder.release();

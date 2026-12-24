@@ -18,6 +18,8 @@ import top.saymzx.easycontrol.app.entity.MyInterface;
 public class Adb {
   private boolean isClosed = false;
   private final AdbChannel channel;
+  // 0=按通道类型自动选择（TCP 1MB / USB 15KB）；投屏流可传较小值以保持低延迟背压精度
+  private final int requestedMaxData;
   private int localIdPool = 1;
   private int MAX_DATA = AdbProtocol.CONNECT_MAXDATA;
   private final ConcurrentHashMap<Integer, BufferStream> connectionStreams = new ConcurrentHashMap<>(10);
@@ -28,19 +30,27 @@ public class Adb {
   private final Thread handleInThread = new Thread(this::handleIn);
 
   public Adb(String address,int port, AdbKeyPair keyPair) throws Exception {
+    this(address, port, keyPair, 0);
+  }
+
+  public Adb(String address, int port, AdbKeyPair keyPair, int maxData) throws Exception {
+    this.requestedMaxData = maxData;
     channel = new TcpChannel(address, port);
     connect(keyPair);
   }
 
   public Adb(UsbDevice usbDevice, AdbKeyPair keyPair) throws Exception {
     if (usbDevice == null) throw new IOException("no usb connect");
+    this.requestedMaxData = 0;
     channel = new UsbChannel(usbDevice);
     connect(keyPair);
   }
 
   private void connect(AdbKeyPair keyPair) throws Exception {
     boolean isTcp = channel instanceof TcpChannel;
-    int localMaxData = isTcp ? AdbProtocol.CONNECT_MAXDATA_TCP : AdbProtocol.CONNECT_MAXDATA;
+    int defaultMaxData = isTcp ? AdbProtocol.CONNECT_MAXDATA_TCP : AdbProtocol.CONNECT_MAXDATA;
+    int localMaxData = requestedMaxData > 0 ? Math.min(requestedMaxData, defaultMaxData) : defaultMaxData;
+    if (!isTcp) localMaxData = Math.min(localMaxData, AdbProtocol.CONNECT_MAXDATA);
     // 连接ADB并认证
     channel.write(AdbProtocol.generateConnect(localMaxData));
     AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
@@ -57,7 +67,7 @@ public class Adb {
       throw new Exception("ADB连接失败");
     }
     int remoteMaxData = message.arg1 > 0 ? message.arg1 : localMaxData;
-    MAX_DATA = isTcp ? Math.min(remoteMaxData, AdbProtocol.CONNECT_MAXDATA_TCP) : Math.min(remoteMaxData, AdbProtocol.CONNECT_MAXDATA);
+    MAX_DATA = Math.min(remoteMaxData, localMaxData);
     // 启动后台进程
     handleInThread.setPriority(Thread.MAX_PRIORITY);
     handleInThread.start();

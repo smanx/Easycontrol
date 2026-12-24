@@ -9,6 +9,7 @@ import android.graphics.SurfaceTexture;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Process;
 import android.provider.Settings;
 import android.util.Pair;
 import android.view.Display;
@@ -85,9 +86,13 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   // 小窗拖拽时的自由宽高（直接指定 textureView 尺寸，绕开按比例 contain 缩放，保证跟手）
   private Pair<Integer, Integer> smallWindowSize;
 
-  // 执行线程
-  private final HandlerThread mainThread = new HandlerThread("easycontrol_client_main");
+  // 执行线程：触控/控制动作需要低延迟，提升到显示级优先级
+  private final HandlerThread mainThread = new HandlerThread("easycontrol_client_main", Process.THREAD_PRIORITY_URGENT_DISPLAY);
   private Handler mainHandler;
+  // 剪贴板轮询放独立后台线程，避免 binder 查询阻塞触控/控制队列
+  private final HandlerThread clipboardThread = new HandlerThread("easycontrol_clipboard", Process.THREAD_PRIORITY_BACKGROUND);
+  private Handler clipboardHandler;
+  private volatile boolean closed = false;
 
   public ClientController(Device device, ClientStream clientStream, MyInterface.MyFunction handle) {
     this.device = device;
@@ -96,10 +101,13 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     this.handle = handle;
     mainThread.start();
     mainHandler = new Handler(mainThread.getLooper());
+    clipboardThread.start();
+    clipboardHandler = new Handler(clipboardThread.getLooper());
     textureView.setSurfaceTextureListener(this);
     setTouchListener();
     // 启动子服务
     mainHandler.post(this::otherService);
+    clipboardHandler.postDelayed(this::clipboardLoop, 2000);
     // 启动远端性能采集（低频、按需）
     RemoteStats.reset();
     remoteCollectThread = new Thread(this::remoteCollectLoop, "easycontrol-remote-stats");
@@ -168,6 +176,9 @@ public class ClientController implements TextureView.SurfaceTextureListener {
           break;
         default:
           if (byteBuffer == null) break;
+        case "writeScrcpyControl":
+          if (byteBuffer != null) clientStream.writeScrcpyControl(byteBuffer);
+          break;
         case "writeByteBuffer":
           // 空载荷直接跳过，避免 writeToMain 内 rewind() 抛 NPE 被误判为连接断开
           if (byteBuffer != null) clientStream.writeToMain(byteBuffer);
@@ -201,10 +212,18 @@ public class ClientController implements TextureView.SurfaceTextureListener {
       Client.requestReconnect(device.uuid);
       return; // 不再排下一轮心跳，重连会重建 controller
     }
-    handleAction("checkClipBoard", null, 0);
     handleAction("keepAlive", null, 0);
     handleAction("checkSizeAndSite", null, 0);
     mainHandler.postDelayed(this::otherService, 2000);
+  }
+
+  private void clipboardLoop() {
+    if (closed) return;
+    try {
+      checkClipBoard();
+    } catch (Exception ignored) {
+    }
+    if (!closed) clipboardHandler.postDelayed(this::clipboardLoop, 2000);
   }
 
   public boolean isNavBarShown() {
@@ -341,8 +360,10 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   }
 
   public void close() {
+    closed = true;
     hide();
     remoteCollectStop = true;
+    clipboardThread.quitSafely();
     mainThread.quitSafely();
     if (perfHudRef != null) perfHudRef.clear();
     if (surfaceTexture != null) surfaceTexture.release();
@@ -458,9 +479,7 @@ public class ClientController implements TextureView.SurfaceTextureListener {
       if (surfaceSize == null) return true;
       int action = event.getActionMasked();
       if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-        int i = event.getActionIndex();
-        pointerDownTime[i] = event.getEventTime();
-        createTouchPacket(event, MotionEvent.ACTION_DOWN, i);
+        createTouchPacket(event, MotionEvent.ACTION_DOWN, event.getActionIndex());
       } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) createTouchPacket(event, MotionEvent.ACTION_UP, event.getActionIndex());
       else for (int i = 0; i < event.getPointerCount(); i++) createTouchPacket(event, MotionEvent.ACTION_MOVE, i);
       return true;
@@ -478,33 +497,35 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     float y = (rawY - loc[1]) / textureView.getHeight();
     x = Math.max(0f, Math.min(1f, x));
     y = Math.max(0f, Math.min(1f, y));
-    handleAction("writeByteBuffer", ControlPacket.createTouchEvent(MotionEvent.ACTION_DOWN, 0, x, y, 0), 0);
-    handleAction("writeByteBuffer", ControlPacket.createTouchEvent(MotionEvent.ACTION_UP, 0, x, y, 0), 0);
+    sendTouch(MotionEvent.ACTION_DOWN, 0, x, y);
+    sendTouch(MotionEvent.ACTION_UP, 0, x, y);
   }
 
   private final int[] pointerList = new int[20];
-  private final long[] pointerDownTime = new long[10];
+
+  private void sendTouch(int action, long pointerId, float nx, float ny) {
+    if (clientStream == null) return;
+    ByteBuffer packet = clientStream.encodeTouch(action, pointerId, nx, ny);
+    if (packet != null) handleAction("writeScrcpyControl", packet, 0);
+  }
 
   private void createTouchPacket(MotionEvent event, int action, int i) {
-    int offsetTime = (int) (event.getEventTime() - pointerDownTime[i]);
     int x = (int) event.getX(i);
     int y = (int) event.getY(i);
     int p = event.getPointerId(i);
     if (action == MotionEvent.ACTION_MOVE) {
-      // 减少发送小范围移动(小于4的圆内不做处理)
+      // 减少发送极小抖动（阈值从 4px 降到 2px，降低慢速拖动迟滞）
+      int flipX = pointerList[p] - x;
       int flipY = pointerList[10 + p] - y;
-      if (flipY > -4 && flipY < 4) {
-        int flipX = pointerList[p] - x;
-        if (flipX > -4 && flipX < 4) return;
-      }
+      if (flipX > -2 && flipX < 2 && flipY > -2 && flipY < 2) return;
     }
     pointerList[p] = x;
     pointerList[10 + p] = y;
-    handleAction("writeByteBuffer", ControlPacket.createTouchEvent(action, p, (float) x / surfaceSize.first, (float) y / surfaceSize.second, offsetTime), 0);
+    sendTouch(action, p, (float) x / surfaceSize.first, (float) y / surfaceSize.second);
   }
 
   // 剪切板
-  private String nowClipboardText = "";
+  private volatile String nowClipboardText = "";
 
   private void checkClipBoard() {
     if (!device.listenClip) return;

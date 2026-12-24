@@ -40,6 +40,10 @@ public final class ScrcpyProtocol {
   public static final class Frame {
     public long ptsAndFlags;
     public byte[] data;
+    // data 中有效字节数（配合对象池，data 容量可能大于帧长度）
+    public int size;
+    // 视频帧接收时刻（nanoTime），用于低延迟排队判断
+    public long enqueueTimeNs;
     public boolean isConfig() { return (ptsAndFlags & PACKET_FLAG_CONFIG) != 0; }
     public boolean isKeyFrame() { return (ptsAndFlags & PACKET_FLAG_KEY_FRAME) != 0; }
     public boolean isSession() { return (ptsAndFlags & PACKET_FLAG_SESSION) != 0; }

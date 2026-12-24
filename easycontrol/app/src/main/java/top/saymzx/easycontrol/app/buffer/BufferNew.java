@@ -18,28 +18,32 @@ public class BufferNew {
 
   public synchronized ByteBuffer read(int len) throws InterruptedException, IOException {
     if (len < 0 || isClosed) throw new IOException("BufferNew error");
-    ByteBuffer data = ByteBuffer.allocate(len);
+    byte[] bytes = new byte[len];
+    readInto(bytes, 0, len);
+    return ByteBuffer.wrap(bytes);
+  }
+
+  // 读取定长数据到调用方复用缓冲区，避免每帧分配 ByteBuffer/byte[]
+  public synchronized void readInto(byte[] dst, int offset, int len) throws InterruptedException, IOException {
+    if (len < 0 || isClosed) throw new IOException("BufferNew error");
     int bytesToRead = len;
+    int pos = offset;
     while (bytesToRead > 0) {
       ByteBuffer tmpData = dataQueue.takeFirst();
       if (isClosed) throw new IOException("BufferNew error");
       int remaining = tmpData.remaining();
       if (remaining <= bytesToRead) {
-        data.put(tmpData);
+        tmpData.get(dst, pos, remaining);
+        pos += remaining;
         bytesToRead -= remaining;
         sizeBytes -= remaining;
       } else {
-        int oldLimit = tmpData.limit();
-        tmpData.limit(tmpData.position() + bytesToRead);
-        data.put(tmpData);
+        tmpData.get(dst, pos, bytesToRead);
         sizeBytes -= bytesToRead;
-        tmpData.limit(oldLimit);
-        dataQueue.offerFirst(tmpData);
         bytesToRead = 0;
+        dataQueue.offerFirst(tmpData);
       }
     }
-    data.flip();
-    return data;
   }
 
   public synchronized ByteBuffer readNext() throws InterruptedException, IOException {

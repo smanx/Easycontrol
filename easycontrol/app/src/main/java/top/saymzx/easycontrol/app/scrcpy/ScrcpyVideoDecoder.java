@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import top.saymzx.easycontrol.app.client.decode.DecodecTools;
+import top.saymzx.easycontrol.app.entity.AppData;
 
 /**
  * scrcpy 视频解码：MediaCodec 硬解 + 零缓冲渲染。
@@ -28,8 +29,13 @@ public class ScrcpyVideoDecoder {
   private int width;
   private int height;
   private final Object lock = new Object();
-  // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，输出时按 pts 取回算差值
+  // 记录不支持 KEY_LOW_LATENCY 的解码器，后续连接不再重复尝试失败配置
+  private static final java.util.Set<String> LOW_LATENCY_UNSUPPORTED =
+    java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，仅在性能 HUD 开启时记录，避免每帧 Map 操作与装箱
   private final Map<Long, Long> decodeStartTime = new ConcurrentHashMap<>();
+  private volatile boolean trackDecodeTime = false;
   // 只渲染最新帧：连续到达的输出帧只显示最后一帧，其余丢弃（解码已完成，丢显示帧不影响参考链）。
   // 与"输入侧丢帧会破坏 H.264 参考链导致花屏"本质不同，这里丢弃的是解码后的显示缓冲。
   private int pendingOutputIndex = -1;
@@ -68,11 +74,13 @@ public class ScrcpyVideoDecoder {
     @Override
     public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
       synchronized (lock) {
-        // 解码耗时：用 pts 取回入队时刻，算送入到解码完成的时间
-        Long start = decodeStartTime.remove(info.presentationTimeUs);
-        if (start != null) {
-          long costNs = System.nanoTime() - start;
-          if (costNs >= 0 && costNs < 5_000_000_000L) VideoStats.addDecodeSample(costNs / 1000);
+        // 解码耗时：用 pts 取回入队时刻，算送入到解码完成的时间（仅 HUD 开启时记录）
+        if (trackDecodeTime && !decodeStartTime.isEmpty()) {
+          Long start = decodeStartTime.remove(info.presentationTimeUs);
+          if (start != null) {
+            long costNs = System.nanoTime() - start;
+            if (costNs >= 0 && costNs < 5_000_000_000L) VideoStats.addDecodeSample(costNs / 1000);
+          }
         }
         // 已重建解码器：旧 codec 的输出直接丢弃，避免混用
         if (codec != decodec) {
@@ -142,9 +150,34 @@ public class ScrcpyVideoDecoder {
       && !codecName.toLowerCase(java.util.Locale.ROOT).contains("android");
     VideoStats.setDecoder(codecName == null || codecName.isEmpty() ? mime : codecName,
       hw, h265 ? "H265" : "H264");
-    MediaCodec newDecoder = (codecName != null && !codecName.isEmpty())
-      ? MediaCodec.createByCodecName(codecName) : MediaCodec.createDecoderByType(mime);
+    MediaCodec newDecoder = null;
+    // API 30+ 优先尝试 low-latency 模式；旧 OMX 硬解多数不支持该配置，Codec2 解码器尝试失败则自动回退普通模式
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+      && codecName != null && !codecName.isEmpty()
+      && !codecName.startsWith("OMX.")
+      && !LOW_LATENCY_UNSUPPORTED.contains(codecName)) {
+      try {
+        MediaFormat lowLatencyFormat = createFormat(mime, csd0, csd1);
+        lowLatencyFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        newDecoder = buildAndStartDecoder(codecName, mime, lowLatencyFormat);
+      } catch (Throwable ignored) {
+        LOW_LATENCY_UNSUPPORTED.add(codecName);
+        newDecoder = null;
+      }
+    }
+    if (newDecoder == null) {
+      MediaFormat format = createFormat(mime, csd0, csd1);
+      newDecoder = buildAndStartDecoder(codecName, mime, format);
+    }
+    synchronized (lock) {
+      inputQueue.clear();
+      pendingOutputIndex = -1;
+      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
+      decodec = newDecoder;
+    }
+  }
 
+  private MediaFormat createFormat(String mime, ByteBuffer csd0, ByteBuffer csd1) {
     MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
     // scrcpy server 编码端使用 COLOR_RANGE_LIMITED（TV range 16-235），解码端必须匹配，
     // 否则 YUV→RGB 转换按 FULL range 解析会产生偏色/绿膜。
@@ -152,17 +185,22 @@ public class ScrcpyVideoDecoder {
       format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
     if (csd0 != null) format.setByteBuffer("csd-0", csd0);
     if (csd1 != null) format.setByteBuffer("csd-1", csd1);
+    return format;
+  }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playHandler != null)
-      newDecoder.setCallback(callback, playHandler);
-    else newDecoder.setCallback(callback);
-    newDecoder.configure(format, surface, null, 0);
-    newDecoder.start();
-    synchronized (lock) {
-      inputQueue.clear();
-      pendingOutputIndex = -1;
-      if (playHandler != null) playHandler.removeCallbacks(renderLatest);
-      decodec = newDecoder;
+  private MediaCodec buildAndStartDecoder(String codecName, String mime, MediaFormat format) throws Exception {
+    MediaCodec decoder = (codecName != null && !codecName.isEmpty())
+      ? MediaCodec.createByCodecName(codecName) : MediaCodec.createDecoderByType(mime);
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playHandler != null)
+        decoder.setCallback(callback, playHandler);
+      else decoder.setCallback(callback);
+      decoder.configure(format, surface, null, 0);
+      decoder.start();
+      return decoder;
+    } catch (Exception e) {
+      try { decoder.release(); } catch (Exception ignored) { }
+      throw e;
     }
   }
 
@@ -177,6 +215,7 @@ public class ScrcpyVideoDecoder {
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
         decodeStartTime.clear();
+        trackDecodeTime = false;
         pendingOutputIndex = -1;
         if (playHandler != null) playHandler.removeCallbacks(renderLatest);
       }
@@ -211,9 +250,14 @@ public class ScrcpyVideoDecoder {
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
-        // 记录入队时刻，输出时按 pts 算解码耗时
-        decodeStartTime.put(ptsUs, System.nanoTime());
-        if (decodeStartTime.size() > 64) decodeStartTime.clear();
+        // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
+        trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
+        if (trackDecodeTime) {
+          decodeStartTime.put(ptsUs, System.nanoTime());
+          if (decodeStartTime.size() > 64) decodeStartTime.clear();
+        } else if (!decodeStartTime.isEmpty()) {
+          decodeStartTime.clear();
+        }
         return;
       } catch (IllegalStateException ignored) {
         return;
@@ -228,6 +272,7 @@ public class ScrcpyVideoDecoder {
       decodec = null;
       inputQueue.clear();
       decodeStartTime.clear();
+      trackDecodeTime = false;
       pendingOutputIndex = -1;
       if (playHandler != null) playHandler.removeCallbacks(renderLatest);
     }
