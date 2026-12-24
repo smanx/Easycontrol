@@ -479,6 +479,15 @@ public class SmallView extends ViewOutlineProvider {
     return isShow;
   }
 
+  // 当前小窗在屏幕上的位置与尺寸（用于最小化到悬浮按钮时决定吸附/停留位置）
+  public int[] getWindowRect() {
+    int w = smallView.getRoot().getWidth();
+    int h = smallView.getRoot().getHeight();
+    if (w <= 0) w = clientController.getTextureView().getWidth();
+    if (h <= 0) h = clientController.getTextureView().getHeight();
+    return new int[]{smallViewParams.x, smallViewParams.y, w, h};
+  }
+
   // 设置键盘监听
   private void setKeyEvent() {
     smallView.editText.setInputType(InputType.TYPE_NULL);

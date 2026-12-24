@@ -282,13 +282,15 @@ public class ClientController implements TextureView.SurfaceTextureListener {
 
   private synchronized void changeToMini(ByteBuffer byteBuffer) {
     viewMode = 1;
+    // 从小窗最小化时记录小窗当前位置，供悬浮按钮决定吸附边缘还是停留在中间
+    int[] sourceRect = (smallView != null && smallView.isShow()) ? smallView.getWindowRect() : null;
     hide();
     if (noFloatPermission()) {
       PublicTools.logToast("controller", AppData.applicationContext.getString(R.string.toast_float_per), true);
       changeToFull();
     } else {
       if (miniView == null) miniView = new MiniView(device.uuid);
-      AppData.uiHandler.post(() -> miniView.show(byteBuffer));
+      AppData.uiHandler.post(() -> miniView.show(byteBuffer, sourceRect));
     }
   }
 

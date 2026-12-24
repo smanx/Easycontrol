@@ -14,11 +14,12 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
   private static final String dataBaseName = "app.db";
+  // 升到 35：新增悬浮按钮横向位置 miniX（支持任意位置拖动）
   // 升到 34：移除分辨率预检标记 resolutionChecked（改用分辨率宽高是否已填写判断）
   // 升到 33：分辨率开关移除，宽高均填写才自动生效；旧版未启用自定义分辨率的设备清空宽高
   // 升到 32：新增分辨率预检已决策标记 resolutionChecked（下次投屏跳过预检弹窗）
   // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
-  private static final int version = 34;
+  private static final int version = 35;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -77,6 +78,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("smallXLan integer,");
     stringBuilder.append("smallYLan integer,");
     stringBuilder.append("smallLengthLan integer,");
+    stringBuilder.append("miniX integer,");
     stringBuilder.append("miniY integer,");
     stringBuilder.append("sortOrder integer);");
     db.execSQL(stringBuilder.toString());
@@ -237,6 +239,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("smallXLan", device.smallXLan);
     values.put("smallYLan", device.smallYLan);
     values.put("smallLengthLan", device.smallLengthLan);
+    values.put("miniX", device.miniX);
     values.put("miniY", device.miniY);
     values.put("sortOrder", device.sortOrder);
     return values;
@@ -431,6 +434,10 @@ public class DbHelper extends SQLiteOpenHelper {
           device.smallLengthLan = cursor.getInt(i);
           break;
         }
+        case "miniX": {
+          device.miniX = cursor.getInt(i);
+          break;
+        }
         case "miniY": {
           device.miniY = cursor.getInt(i);
           break;
@@ -498,6 +505,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("smallXLan", d.smallXLan);
     o.put("smallYLan", d.smallYLan);
     o.put("smallLengthLan", d.smallLengthLan);
+    o.put("miniX", d.miniX);
     o.put("miniY", d.miniY);
     o.put("sortOrder", d.sortOrder);
     return o;
@@ -560,6 +568,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.smallXLan = o.optInt("smallXLan", 200);
     d.smallYLan = o.optInt("smallYLan", 200);
     d.smallLengthLan = o.optInt("smallLengthLan", 800);
+    d.miniX = o.optInt("miniX", 0);
     d.miniY = o.optInt("miniY", 200);
     d.sortOrder = o.optInt("sortOrder", 0);
     return d;

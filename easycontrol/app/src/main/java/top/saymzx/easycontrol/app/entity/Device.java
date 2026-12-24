@@ -63,6 +63,7 @@ public class Device {
   public int smallXLan = 200;
   public int smallYLan = 200;
   public int smallLengthLan = 800;
+  public int miniX = 0;
   public int miniY = 200;
   // 设备列表排序序号（拖动排序后持久化）
   public int sortOrder = 0;
@@ -147,6 +148,7 @@ public class Device {
     newDevice.smallXLan = smallXLan;
     newDevice.smallYLan = smallYLan;
     newDevice.smallLengthLan = smallLengthLan;
+    newDevice.miniX = miniX;
     newDevice.miniY = miniY;
     newDevice.sortOrder = sortOrder;
     newDevice.castMode = castMode;

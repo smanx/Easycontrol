@@ -5,6 +5,7 @@
   android:layout_height="wrap_content">
 
   <FrameLayout
+    android:id="@+id/mini_expanded"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
@@ -58,6 +59,24 @@
         android:src="@drawable/expand"
         android:tint="@color/onCardBackground" />
     </LinearLayout>
+  </FrameLayout>
+
+  <!-- 靠边闲置时的极小按钮：只显示一个贴边窄条，点击还原为两按钮组合 -->
+  <FrameLayout
+    android:id="@+id/mini_collapsed"
+    android:layout_width="16dp"
+    android:layout_height="44dp"
+    android:background="@drawable/background_cron"
+    android:backgroundTint="@color/button"
+    android:elevation="4dp"
+    android:visibility="gone">
+
+    <View
+      android:layout_width="3dp"
+      android:layout_height="18dp"
+      android:layout_gravity="center"
+      android:background="@drawable/background_cron"
+      android:backgroundTint="@color/onButton" />
   </FrameLayout>
 
 </FrameLayout>
