@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!-- 感谢群友 @λ 提供的翻译，原谅我之前只能用机器翻译 -->
 <resources>
-  <string name="app_name">EasyControl</string>
-  <string name="app_name_simple">EasyControl</string>
+  <string name="app_name">LiteControl</string>
+  <string name="app_name_simple">LiteControl</string>
   <string name="cast_mirror">Mirror screen</string>
   <string name="cast_extend">Empty extended display</string>
   <string name="cast_app">Single app</string>
@@ -10,6 +10,7 @@
   <string name="cast_app_desc">Show only the selected app</string>
   <string name="cast_favorites">Favorites</string>
   <string name="cast_recent">Recently used</string>
+  <string name="cast_recent_empty">No recently used apps</string>
   <string name="cast_all_apps">All apps</string>
   <string name="cast_favorite">Add to favorites</string>
   <string name="cast_unfavorite">Remove favorite</string>
@@ -18,7 +19,7 @@
   <string name="cast_save_config">Save</string>
   <string name="cast_cfg_mark">App config</string>
   <string name="cast_dev_cfg_mark">Device config</string>
-  <string name="app_name_dev">EasyControlBeta</string>
+  <string name="app_name_dev">LiteControlBeta</string>
 
   <!-- 主页 -->
   <string name="main_poem">Light up with pleasure</string>
@@ -246,6 +247,7 @@
 
   <!-- APK install and export -->
   <string name="device_install_apk">Install APK</string>
+  <string name="cast_copy_app_id">Copy app ID</string>
   <string name="cast_export_apk">Export to local</string>
   <string name="cast_install_local">Install on this device</string>
   <string name="toast_install_apk_success">Installed successfully</string>
@@ -282,6 +284,5 @@
   <string name="cache_apk_install_missing">APK not found; list refreshed</string>
   <string name="toast_install_local_cleaned">Installed; APK removed from cache</string>
   <string name="toast_install_local_kept">Install not completed; APK kept in cache</string>
-  <string name="cast_congestion_hint">Cast is falling behind; old frames were skipped. If it keeps stuttering, try lowering max size or bitrate in device settings.</string>
 
 </resources>

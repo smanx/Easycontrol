@@ -3,6 +3,8 @@ package top.saymzx.easycontrol.app.client.view;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextWatcher;
@@ -101,6 +103,11 @@ public class CastActivity extends Activity {
         if (binding != null) binding.castDeviceName.setText(deviceName);
       }
     }
+    // 返回本页时刷新单应用列表，及时显示刚运行过的应用（最近运行）和最新收藏/配置状态
+    if (binding != null) {
+      String keyword = String.valueOf(binding.appSearch.getText()).trim().toLowerCase();
+      refreshLists(keyword);
+    }
   }
 
   private void loadApps() {
@@ -170,7 +177,9 @@ public class CastActivity extends Activity {
     for (AppStore.RecentApp r : AppStore.getRecents(device.uuid)) {
       if (keyword.isEmpty() || match(r.pkg, keyword)) binding.recentList.addView(appRow(r.pkg));
     }
-    binding.recentHeader.setVisibility(binding.recentList.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    // 最近运行区域始终显示：没有记录时显示占位提示，避免用户以为该区域不存在
+    binding.recentHeader.setVisibility(View.VISIBLE);
+    binding.recentEmpty.setVisibility(binding.recentList.getChildCount() == 0 ? View.VISIBLE : View.GONE);
 
     // 全部
     binding.allList.removeAllViews();
@@ -248,6 +257,11 @@ public class CastActivity extends Activity {
         Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
       });
     }
+    items.add(getString(R.string.cast_copy_app_id));
+    actions.add(() -> {
+      AppData.clipBoard.setPrimaryClip(ClipData.newPlainText(ClipDescription.MIMETYPE_TEXT_PLAIN, pkg));
+      Toast.makeText(this, R.string.toast_copy, Toast.LENGTH_SHORT).show();
+    });
     items.add(getString(R.string.cast_export_apk));
     actions.add(() -> exportApk(pkg));
     items.add(getString(R.string.cast_install_local));

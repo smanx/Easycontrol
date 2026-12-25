@@ -152,9 +152,9 @@ public class ScrcpyStream {
         .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265()) ? "h265" : "h264").append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
        .append("audio_codec=raw ")
-       // 关键帧间隔从默认 10s 缩短到 2s：偶发解码错误/旋转后能更快用新关键帧恢复，
-       // 减少花屏持续时间。server 已硬编码 KEY_LATENCY=1/KEY_PRIORITY=0，无需重复设置。
-       .append("video_codec_options=i-frame-interval=2 ")
+       // 关键帧策略对齐 1.5.7 原版服务端：10 秒 IDR 间隔 + 3 秒周期帧内刷新（intra-refresh），
+       // 避免 2 秒一次大关键帧造成周期性码率尖峰和瞬时卡顿；静态屏 50ms 重复上一帧保持低延迟刷新。
+       .append("video_codec_options=i-frame-interval=10,intra-refresh-period=180,repeat-previous-frame-after:long=50000 ")
        .append("clipboard_autosync=false ")
        // cleanup=true：scrcpy 自带 cleanUp 在退出时执行电源/设置恢复
        .append("cleanup=true ")
@@ -252,10 +252,12 @@ public class ScrcpyStream {
   // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
   private static final boolean sendDummyByte = false;
 
-  // 接收侧背压水位（字节）：超过则挂起 ADB OKAY，让 server 阻塞，避免 source 无界增长占用内存。
-  // 实测 32KB 小水位配合小 TCP 缓冲会在部分机型引发长时间卡顿，放宽到 2MB 仅作内存兜底；
-  // 延迟由视频队列 age 判定与丢到关键帧处理。
-  private static final long VIDEO_HIGH_WATER = 2 * 1024 * 1024L;
+  // 视频流接收侧背压水位：读取线程阻塞在解码时，超过该字节数即挂起 ADB OKAY，
+  // 让服务端编码/发送阻塞（由系统丢帧）。参照 1.5.7 的直接 TCP 背压，不再用大缓冲兜底，
+  // 避免客户端或 ADB 通道内积压数百毫秒的旧帧造成高延迟。
+  // 注意：TCP socket 缓冲仍保持 2MB（CAST_TCP_BUFFER），避免老机型触发零窗口停顿；
+  // 这里的水位只控制 ADB OKAY 应用层背压，两者互不冲突。
+  private static final long VIDEO_HIGH_WATER = 64 * 1024L;
   private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {

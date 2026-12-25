@@ -276,7 +276,7 @@
           android:layout_height="wrap_content"
           android:orientation="vertical" />
 
-        <!-- 最近运行 -->
+        <!-- 最近运行（位于收藏与所有应用之间，始终显示区域） -->
         <TextView
           android:id="@+id/recent_header"
           android:layout_width="wrap_content"
@@ -294,6 +294,17 @@
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:orientation="vertical" />
+
+        <TextView
+          android:id="@+id/recent_empty"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:gravity="center"
+          android:paddingTop="6dp"
+          android:paddingBottom="6dp"
+          android:text="@string/cast_recent_empty"
+          android:textColor="@color/onCardBackgroundSecond"
+          android:textSize="@dimen/smallSmallFont" />
 
         <!-- 所有 APP -->
         <TextView

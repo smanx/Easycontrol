@@ -293,6 +293,17 @@
           android:orientation="vertical" />
 
         <TextView
+          android:id="@+id/recent_empty"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:gravity="center"
+          android:paddingTop="4dp"
+          android:paddingBottom="4dp"
+          android:text="@string/cast_recent_empty"
+          android:textColor="@color/onCardBackgroundSecond"
+          android:textSize="@dimen/smallSmallFont" />
+
+        <TextView
           android:id="@+id/all_header"
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"

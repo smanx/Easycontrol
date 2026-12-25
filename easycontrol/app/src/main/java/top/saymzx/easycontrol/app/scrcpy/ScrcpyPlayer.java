@@ -19,12 +19,11 @@ import top.saymzx.easycontrol.app.client.Client;
 /**
  * scrcpy 播放器：三路 socket 接收线程 + 帧解包 + 解码 + 控制写线程。
  *
- * 低延迟策略：
- * - 音频：默认 audio_codec=raw，收到裸 PCM 直接写 AudioTrack，绕过 AAC 编解码算法延迟；
- *   raw 用有界 FIFO 按序写（丢 PCM 会咔哒），编码模式（AAC/OPUS）才用单帧槽位丢弃。
- * - 视频：有界队列按序喂给解码器，绝不丢弃中间帧。H.264 是帧间编码，P 帧依赖参考帧，
- *   丢弃中间帧会导致参考链断裂而花屏（浏览器滚动产生大量 P 帧时尤其明显）。MediaCodec 硬解
- *   远快于编码帧率，队列不会积压，因此按序解码不会增加延迟；低延迟由输出侧“只渲染最新帧”保证。
+ * 低延迟策略（参照 1.5.7 原版）：
+ * - 视频：读取即解码的单线程阻塞流水线，客户端不维护帧队列；解码来不及时直接阻塞读取，
+ *   由 BufferStream 低水位背压挂起 ADB OKAY，把压力传导到服务端编码器，避免积压上百毫秒旧帧
+ *   与“等关键帧”的长时间冻结。
+ * - 音频：默认 audio_codec=raw，收到裸 PCM 直接写 AudioTrack，绕过 AAC 编解码算法延迟。
  * - 所有串流线程设为 MAX_PRIORITY，系统繁忙时减少调度延迟。
  * 编码重置（旋转/分辨率变化）：识别 server 发来的 session meta，重建解码器。
  */
@@ -44,6 +43,9 @@ public class ScrcpyPlayer {
   private volatile boolean closed = false;
 
   // 网络传输速率统计：接收线程累加视频字节数，每秒算一次 Mbps
+  // 参照 1.5.7：视频采用“读取即解码”的单线程阻塞流水线，不在客户端堆积帧队列。
+  // 解码器跟不上时，读取线程自然阻塞 → BufferStream 超过水位挂起 ADB OKAY → 服务端阻塞，
+  // 让背压一路传递到编码端（由系统丢帧），避免帧队列越积越高造成持续延迟和等关键帧卡死。
   private final java.util.concurrent.atomic.AtomicLong videoBytes = new java.util.concurrent.atomic.AtomicLong();
   private volatile long bitrateLastTime = 0;
   private volatile double lastMbps = 0;
@@ -53,26 +55,7 @@ public class ScrcpyPlayer {
   private Surface currentVideoSurface;
   private boolean surfaceLost = false;
 
-  // 视频：有界 FIFO 队列，按序喂给解码器（不丢帧，保证 H.264 参考链完整）
-  // 发送端/ADB 常把多帧成簇送达（同一时刻连续塞入多帧，age≈0ms），不能按瞬时队列深度判拥塞；
-  // 只有最老帧等待超过 600ms 才是真正延迟积压，此时才进入"丢到下一个关键帧"模式并请求 IDR。
-  private static final int VIDEO_QUEUE_CAPACITY = 48;
-  private static final long VIDEO_QUEUE_MAX_AGE_NS = 600_000_000L;
-  // 等待关键帧期间的重试间隔：超过该时间仍未收到关键帧则再次请求
-  private static final long KEYFRAME_REQUEST_RETRY_MS = 500;
-  private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> videoFrameQueue =
-    new java.util.concurrent.ArrayBlockingQueue<>(VIDEO_QUEUE_CAPACITY);
-  // 视频 Frame 对象复用池（帧数据 ByteBuffer 来自 BufferStream 零拷贝 slice，不再复制到 byte[]）
-  private final java.util.concurrent.ConcurrentLinkedQueue<ScrcpyProtocol.Frame> videoFramePool =
-    new java.util.concurrent.ConcurrentLinkedQueue<>();
-  private static final int VIDEO_FRAME_POOL_MAX_COUNT = 16;
-  private volatile boolean droppingUntilKeyFrame = false;
-  private long lastKeyframeRequestMs = 0;
-  // 拥塞触发的“降低分辨率”提示：同一连接内 60 秒累计 3 次积压才提示一次，避免偶发抖动打扰用户
-  private long congestionWindowStartMs = 0;
-  private int congestionEvents = 0;
-  private boolean congestionHintShown = false;
-  // 视频帧头复用缓冲（仅 videoReceiveLoop 线程使用）
+  // 视频帧头复用缓冲（仅视频线程使用）
   private final ByteBuffer videoHeaderBuf = ByteBuffer.wrap(new byte[12]);
   // 音频编码模式（AAC/OPUS）：单帧槽位丢弃积压只留最新（每帧独立可解码，丢弃无害）。
   private final Object audioLock = new Object();
@@ -86,70 +69,9 @@ public class ScrcpyPlayer {
     new java.util.concurrent.ArrayBlockingQueue<>(RAW_AUDIO_QUEUE_CAPACITY);
 
   /**
-   * 统一读取一个视频数据块：可能是 session meta（尺寸变化）或普通帧。
+   * 读取一个视频数据块：可能是 session meta（尺寸变化）或普通帧。
    * 返回 null 表示读到 session meta（已处理尺寸）。
    */
-  private ScrcpyProtocol.Frame obtainVideoFrameObject() {
-    ScrcpyProtocol.Frame f = videoFramePool.poll();
-    if (f == null) f = new ScrcpyProtocol.Frame();
-    f.data = null;
-    f.dataBuffer = null;
-    f.size = 0;
-    f.ptsAndFlags = 0;
-    f.enqueueTimeNs = 0;
-    return f;
-  }
-
-  private void recycleVideoFrame(ScrcpyProtocol.Frame f) {
-    if (f == null) return;
-    f.data = null;
-    f.dataBuffer = null;
-    f.size = 0;
-    f.ptsAndFlags = 0;
-    f.enqueueTimeNs = 0;
-    if (videoFramePool.size() < VIDEO_FRAME_POOL_MAX_COUNT) videoFramePool.offer(f);
-  }
-
-  private int clearVideoQueue() {
-    int count = 0;
-    ScrcpyProtocol.Frame f;
-    while ((f = videoFrameQueue.poll()) != null) {
-      recycleVideoFrame(f);
-      count++;
-    }
-    return count;
-  }
-
-  // 连续发生积压丢帧等关键帧时提示一次降低最大大小/码率（旧机型解码余量不足的兜底建议）
-  private void onCongestionDetected() {
-    long now = System.currentTimeMillis();
-    if (now - congestionWindowStartMs > 60_000L) {
-      congestionWindowStartMs = now;
-      congestionEvents = 0;
-    }
-    congestionEvents++;
-    if (congestionEvents >= 3 && !congestionHintShown) {
-      congestionHintShown = true;
-      AppData.uiHandler.post(() -> {
-        try {
-          android.widget.Toast.makeText(AppData.applicationContext,
-            AppData.applicationContext.getString(top.saymzx.easycontrol.app.R.string.cast_congestion_hint),
-            android.widget.Toast.LENGTH_LONG).show();
-        } catch (Exception ignored) {
-        }
-      });
-    }
-  }
-
-  private void requestKeyframe(long nowMs, boolean force) {
-    // 进入丢帧等关键帧时必须保证请求能发出去（force=true），不能被上次请求的节流吞掉；
-    // 仅在等待关键帧期间的重试才按 KEYFRAME_REQUEST_RETRY_MS 间隔节流。
-    if (force || nowMs - lastKeyframeRequestMs >= KEYFRAME_REQUEST_RETRY_MS) {
-      lastKeyframeRequestMs = nowMs;
-      sendControl(ScrcpyProtocol.resetVideo());
-    }
-  }
-
   private ScrcpyProtocol.Frame readVideoBlock(BufferStream bs) throws Exception {
     // 读 12 字节头（复用缓冲区，避免每帧分配）
     byte[] header = videoHeaderBuf.array();
@@ -166,15 +88,10 @@ public class ScrcpyPlayer {
     // 普通帧：前 8 字节是 ptsAndFlags，后 4 字节是 size
     long ptsAndFlags = (first << 32) | (videoHeaderBuf.getInt() & 0xFFFFFFFFL);
     int size = videoHeaderBuf.getInt();
-    ScrcpyProtocol.Frame f = obtainVideoFrameObject();
-    try {
-      // 单块内直接共享 slice，跨块才拷贝拼帧，省一次 byte[] 复制
-      f.dataBuffer = bs.readByteBuffer(size);
-      f.size = size;
-    } catch (Exception e) {
-      recycleVideoFrame(f);
-      throw e;
-    }
+    ScrcpyProtocol.Frame f = new ScrcpyProtocol.Frame();
+    // 单块内直接共享 slice，跨块才拷贝拼帧，省一次 byte[] 复制
+    f.dataBuffer = bs.readByteBuffer(size);
+    f.size = size;
     f.ptsAndFlags = ptsAndFlags;
     return f;
   }
@@ -268,9 +185,8 @@ public class ScrcpyPlayer {
     }
     audioDecoder = tmpAudio;
 
-    // 视频：接收线程 + 解码线程（提高优先级，系统繁忙时减少调度延迟）
-    startHighPriority(this::videoReceiveLoop, "scrcpy-video-in");
-    startHighPriority(this::videoDecodeLoop, "scrcpy-video-decode");
+    // 视频：接收与解码合并为单线程（读取到帧后立即送入解码器，解码阻塞时自然形成网络背压）
+    startHighPriority(this::videoLoop, "scrcpy-video");
     if (withAudio && audioDecoder != null) {
       startHighPriority(this::audioReceiveLoop, "scrcpy-audio-in");
       startHighPriority(this::audioDecodeLoop, "scrcpy-audio-decode");
@@ -286,7 +202,7 @@ public class ScrcpyPlayer {
     sendControl(ScrcpyProtocol.resetVideo());
   }
 
-  private void videoReceiveLoop() {
+  private void videoLoop() {
     boolean waitingConfig = false;
     try {
       while (!closed && !Thread.interrupted()) {
@@ -302,73 +218,16 @@ public class ScrcpyPlayer {
             videoDecoder.reset(pendingWidth, pendingHeight, f.dataBuffer, null);
             pendingReset.set(false);
             waitingConfig = false;
-            // 重建解码器后清空旧帧队列：旧帧属于旧参考链/旧尺寸，必须丢弃
-            clearVideoQueue();
-            droppingUntilKeyFrame = false;
           }
-          recycleVideoFrame(f);
           continue;
         }
         // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
         videoBytes.addAndGet(f.size + 12L);
-        long nowNs = System.nanoTime();
-        // 低延迟追赶：队列过深或最老帧等待过久时，丢到下一个关键帧并请求 server 发 IDR。
-        // 不随意丢单个 P 帧，避免参考链断裂花屏；下一个关键帧会完整重建画面。
-        ScrcpyProtocol.Frame oldest = videoFrameQueue.peek();
-        // 只按最老帧真实等待时间判拥塞：发送端成簇到达时队列可能瞬间出现多帧但 age 接近 0，
-        // 此时解码器很快就能追上，不应误触发丢到关键帧；队列满由下方 offer 失败兜底。
-        boolean congested = oldest != null && oldest.enqueueTimeNs > 0
-          && nowNs - oldest.enqueueTimeNs > VIDEO_QUEUE_MAX_AGE_NS;
-        if (!droppingUntilKeyFrame && congested) {
-          droppingUntilKeyFrame = true;
-          VideoStats.addDroppedFrames(clearVideoQueue());
-          requestKeyframe(System.currentTimeMillis(), true);
-          onCongestionDetected();
-        }
-        if (droppingUntilKeyFrame) {
-          if (f.isKeyFrame()) {
-            droppingUntilKeyFrame = false;
-            lastKeyframeRequestMs = 0;
-            f.enqueueTimeNs = nowNs;
-            if (!videoFrameQueue.offer(f)) {
-              recycleVideoFrame(f);
-              VideoStats.addDroppedFrame();
-            }
-          } else {
-            recycleVideoFrame(f);
-            VideoStats.addDroppedFrame();
-          }
-          continue;
-        }
-        f.enqueueTimeNs = nowNs;
-        if (!videoFrameQueue.offer(f)) {
-          // 队列满（极少数情况）：进入丢帧等关键帧，避免阻塞接收线程导致网络侧积压
-          recycleVideoFrame(f);
-          VideoStats.addDroppedFrame();
-          droppingUntilKeyFrame = true;
-          VideoStats.addDroppedFrames(clearVideoQueue());
-          requestKeyframe(System.currentTimeMillis(), true);
-        }
+        // 读取后立即解码；解码阻塞时不再继续读网络，自然将背压传回服务端（与 1.5.7 相同思路）
+        videoDecoder.decode(f.dataBuffer, f.pts());
       }
     } catch (Exception e) {
       if (!closed) PublicTools.logToast("scrcpy", "video: " + e.getMessage(), false);
-    }
-  }
-
-  private void videoDecodeLoop() {
-    try {
-      while (!closed && !Thread.interrupted()) {
-        ScrcpyProtocol.Frame f = videoFrameQueue.poll(100, TimeUnit.MILLISECONDS);
-        if (f == null) continue;
-        try {
-          videoDecoder.decode(f.dataBuffer, f.pts());
-        } finally {
-          recycleVideoFrame(f);
-        }
-      }
-    } catch (InterruptedException ignored) {
-    } catch (Exception e) {
-      if (!closed) PublicTools.logToast("scrcpy", "video decode: " + e.getMessage(), false);
     }
   }
 
@@ -518,7 +377,6 @@ public class ScrcpyPlayer {
     closed = true;
     playThread.quitSafely();
     if (audioPlayThread != null) audioPlayThread.quitSafely();
-    clearVideoQueue();
     rawAudioQueue.clear();
     synchronized (audioLock) { audioLock.notifyAll(); }
     if (videoDecoder != null) videoDecoder.release();

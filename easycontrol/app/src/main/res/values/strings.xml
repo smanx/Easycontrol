@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">易控</string>
-  <string name="app_name_simple">易控</string>
+  <string name="app_name">轻控</string>
+  <string name="app_name_simple">轻控</string>
   <string name="cast_mirror">镜像投屏</string>
   <string name="cast_extend">空扩展屏</string>
   <string name="cast_app">单应用</string>
@@ -10,6 +10,7 @@
   <string name="cast_app_desc">仅显示指定应用</string>
   <string name="cast_favorites">收藏</string>
   <string name="cast_recent">最近运行</string>
+  <string name="cast_recent_empty">暂无最近运行的应用</string>
   <string name="cast_all_apps">所有应用</string>
   <string name="cast_favorite">收藏</string>
   <string name="cast_unfavorite">取消收藏</string>
@@ -18,7 +19,7 @@
   <string name="cast_save_config">保存</string>
   <string name="cast_cfg_mark">独立配置</string>
   <string name="cast_dev_cfg_mark">设备配置</string>
-  <string name="app_name_dev">易控•远程控制Beta</string>
+  <string name="app_name_dev">轻控•远程控制Beta</string>
 
   <!-- 主页 -->
   <string name="main_poem">春色三分，二分尘土，一分流水</string>
@@ -247,6 +248,7 @@
 
   <!-- APK 安装与导出 -->
   <string name="device_install_apk">安装APP</string>
+  <string name="cast_copy_app_id">复制应用ID</string>
   <string name="cast_export_apk">导出到本地</string>
   <string name="cast_install_local">安装到本机</string>
   <string name="toast_install_apk_success">安装成功</string>
@@ -283,6 +285,5 @@
   <string name="cache_apk_install_missing">安装包不存在，已刷新列表</string>
   <string name="toast_install_local_cleaned">安装完成，已自动删除安装包</string>
   <string name="toast_install_local_kept">未完成安装，安装包已保留</string>
-  <string name="cast_congestion_hint">投屏持续积压，已自动跳过旧帧；若仍频繁卡顿，可在设备设置中降低最大大小或码率</string>
 
 </resources>
