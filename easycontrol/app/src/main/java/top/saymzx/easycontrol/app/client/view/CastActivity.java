@@ -136,7 +136,10 @@ public class CastActivity extends Activity {
         Toast.makeText(this, R.string.toast_get_apps_empty, Toast.LENGTH_SHORT).show();
         return;
       }
-      refreshLists("");
+      // APP 列表加载完成时用户可能已经在筛选框输入了关键字：必须用当前输入内容刷新，
+      // 否则会把刚输入的关键字筛掉，列表被重置为全部应用。
+      String keyword = String.valueOf(binding.appSearch.getText()).trim().toLowerCase();
+      refreshLists(keyword);
     });
   }
 

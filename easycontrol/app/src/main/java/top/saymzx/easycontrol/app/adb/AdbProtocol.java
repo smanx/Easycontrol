@@ -41,8 +41,10 @@ public class AdbProtocol {
   }
 
   public static ByteBuffer generateOpen(int localId, String dest) {
-    ByteBuffer bbuf = ByteBuffer.allocate(dest.length() + 1);
-    bbuf.put(dest.getBytes(StandardCharsets.UTF_8));
+    // 注意按 UTF-8 字节数分配：String.length() 对中文等字符偏小，会导致 BufferOverflow/截断
+    byte[] destBytes = dest.getBytes(StandardCharsets.UTF_8);
+    ByteBuffer bbuf = ByteBuffer.allocate(destBytes.length + 1);
+    bbuf.put(destBytes);
     bbuf.put((byte) 0);
     return generateMessage(CMD_OPEN, localId, 0, bbuf.array());
   }

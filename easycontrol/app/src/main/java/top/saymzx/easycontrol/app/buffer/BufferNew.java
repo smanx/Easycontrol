@@ -3,16 +3,22 @@ package top.saymzx.easycontrol.app.buffer;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class BufferNew {
-  private boolean isClosed = false;
+  // 跨线程可见性：write/close 由生产端（ADB handleIn）调用，read 由消费端调用。
+  // 不能把 write 也加 synchronized：消费端在 readInto 持有对象锁并阻塞在 takeFirst 上等待数据，
+  // 生产端若再来抢同一把锁会直接死锁。因此用原子变量 + 并发队列保证线程安全。
+  private volatile boolean isClosed = false;
+  private final AtomicBoolean closeGuard = new AtomicBoolean(false);
   private final LinkedBlockingDeque<ByteBuffer> dataQueue = new LinkedBlockingDeque<>();
-  // 当前缓存字节数（O(1) 维护），替代原先每次遍历求和的 getSize()
-  private long sizeBytes = 0;
+  // 当前缓存字节数（O(1) 维护），替代原先每次遍历求和的 getSize()；读写线程并发，必须原子更新
+  private final AtomicLong sizeBytes = new AtomicLong(0);
 
   public void write(ByteBuffer data) {
     if (data == null) return;
-    sizeBytes += data.remaining();
+    sizeBytes.addAndGet(data.remaining());
     dataQueue.offerLast(data);
   }
 
@@ -46,10 +52,10 @@ public class BufferNew {
         tmpData.get(dst, pos, remaining);
         pos += remaining;
         bytesToRead -= remaining;
-        sizeBytes -= remaining;
+        sizeBytes.addAndGet(-remaining);
       } else {
         tmpData.get(dst, pos, bytesToRead);
-        sizeBytes -= bytesToRead;
+        sizeBytes.addAndGet(-bytesToRead);
         bytesToRead = 0;
         dataQueue.offerFirst(tmpData);
       }
@@ -69,7 +75,7 @@ public class BufferNew {
       ByteBuffer slice = first.slice();
       slice.limit(len);
       first.position(first.position() + len);
-      sizeBytes -= len;
+      sizeBytes.addAndGet(-len);
       if (first.hasRemaining()) dataQueue.offerFirst(first);
       if (onProgress != null) onProgress.run();
       return slice;
@@ -87,7 +93,7 @@ public class BufferNew {
       if (take > 0) {
         chunk.get(out, pos, take);
         pos += take;
-        sizeBytes -= take;
+        sizeBytes.addAndGet(-take);
       }
       if (chunk.hasRemaining()) dataQueue.offerFirst(chunk);
       chunk = null;
@@ -100,11 +106,11 @@ public class BufferNew {
     if (isClosed) throw new IOException("BufferNew error");
     ByteBuffer byteBuffer = dataQueue.takeFirst();
     if (isClosed) throw new IOException("BufferNew error");
-    sizeBytes -= byteBuffer.remaining();
+    sizeBytes.addAndGet(-byteBuffer.remaining());
     return byteBuffer;
   }
 
-  public ByteBuffer readByteArrayBeforeClose() {
+  public synchronized ByteBuffer readByteArrayBeforeClose() {
     ByteBuffer byteBuffer = ByteBuffer.allocate(Math.max(getSize(), 1));
     for (ByteBuffer tmpBuffer : dataQueue) byteBuffer.put(tmpBuffer.duplicate());
     byteBuffer.flip();
@@ -116,22 +122,21 @@ public class BufferNew {
   }
 
   public int getSize() {
-    long s = sizeBytes;
+    long s = sizeBytes.get();
     return s > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) s;
   }
 
   public long getSizeLong() {
-    return sizeBytes;
+    return sizeBytes.get();
   }
 
   public void close() {
-    if (isClosed) return;
+    if (!closeGuard.compareAndSet(false, true)) return;
     isClosed = true;
     // 哨兵字节用于唤醒阻塞中的 read()（takeFirst），必须同步计入 sizeBytes，
     // 否则 close 后 readByteArrayBeforeClose() 按 getSize() 分配容量会少 1 字节，
     // 遍历 dataQueue 时多出的哨兵导致 BufferOverflowException（表现为 adb cat/应用列表读取失败）。
-    sizeBytes += 1;
-    dataQueue.offer(ByteBuffer.allocate(1));
+    sizeBytes.addAndGet(1);
+    dataQueue.offerLast(ByteBuffer.allocate(1));
   }
-
 }

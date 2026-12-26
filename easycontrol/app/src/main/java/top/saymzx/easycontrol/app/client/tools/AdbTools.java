@@ -47,8 +47,12 @@ public class AdbTools {
   }
 
   public static Adb newAdb(Device device, int maxData, int socketBufferSize) throws Exception {
+    return newAdb(device, maxData, socketBufferSize, 0);
+  }
+
+  public static Adb newAdb(Device device, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
     if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
-    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData, socketBufferSize);
+    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData, socketBufferSize, readTimeoutMs);
   }
 
   public static void runOnceCmd(Device device, String cmd, MyInterface.MyFunctionBoolean handle) {
@@ -158,21 +162,62 @@ public class AdbTools {
   // 从被控端拉取某个包的 APK 到本地输出流（导出/安装到本机）：使用专用 ADB 通道，完成后关闭
   public static void pullApk(Device device, String pkg, java.io.OutputStream out, MyInterface.MyFunctionBoolean handle) {
     new Thread(() -> {
-      Adb adb = null;
-      try {
-        adb = newAdb(device);
-        String path = parseApkPath(adb.runAdbCmd("pm path " + pkg));
-        if (path == null || path.isEmpty()) {
-          AppData.uiHandler.post(() -> handle.run(false));
-          return;
+      final long PULL_STALL_TIMEOUT_MS = 30000L;
+      final java.util.concurrent.atomic.AtomicReference<Adb> adbRef = new java.util.concurrent.atomic.AtomicReference<>();
+      final java.util.concurrent.atomic.AtomicLong lastProgressMs = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+      final java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean(false);
+      // 看门狗：真机上若 adbd/同步通道在发送前或传输中失联，read 可能永久阻塞导致 loading 一直转圈；
+      // 30 秒内没有任何字节进度（pullFile 每收到一个 sync DATA 块都会回调 onActivity）则主动关闭连接，
+      // 让上层按失败结束 loading。进度按字节块更新而非每 MB，避免慢速链路第一 MB 未到 30s 就被误杀。
+      Thread watchdog = new Thread(() -> {
+        try {
+          while (!finished.get()) {
+            Thread.sleep(1000);
+            Adb cur = adbRef.get();
+            if (cur != null && System.currentTimeMillis() - lastProgressMs.get() > PULL_STALL_TIMEOUT_MS) {
+              android.util.Log.e("Easycontrol_pull", "pull stalled > " + PULL_STALL_TIMEOUT_MS + "ms, closing: " + pkg);
+              cur.close();
+              break;
+            }
+          }
+        } catch (InterruptedException ignored) {
         }
-        adb.pullFile(path, out, null);
-        AppData.uiHandler.post(() -> handle.run(true));
-      } catch (Exception e) {
-        AppData.uiHandler.post(() -> handle.run(false));
+      }, "adb-pull-watchdog");
+      watchdog.setDaemon(true);
+      watchdog.start();
+      Adb adb = null;
+      boolean ok = false;
+      try {
+        android.util.Log.i("Easycontrol_pull", "start pkg=" + pkg);
+        // 拉取连接开启 25s SO_TIMEOUT：握手/等 pm path/等 sync 数据时长时间无任何字节直接超时异常，
+        // 不会卡死在 channel.read 上（看门狗是第二道兜底）。
+        adb = newAdb(device, 0, 0, 25000);
+        adbRef.set(adb);
+        lastProgressMs.set(System.currentTimeMillis());
+        long tPath = System.currentTimeMillis();
+        String path = parseApkPath(adb.runAdbCmd("pm path " + pkg));
+        android.util.Log.i("Easycontrol_pull", "pm path (" + (System.currentTimeMillis() - tPath) + "ms): " + path);
+        if (path == null || path.isEmpty()) {
+          android.util.Log.e("Easycontrol_pull", "pm path empty for " + pkg);
+        } else {
+          lastProgressMs.set(System.currentTimeMillis());
+          adb.pullFile(path, out, null, () -> lastProgressMs.set(System.currentTimeMillis()));
+          ok = true;
+          android.util.Log.i("Easycontrol_pull", "pull success pkg=" + pkg);
+        }
+      } catch (Throwable e) {
+        android.util.Log.e("Easycontrol_pull", "pullApk failed: " + pkg, e);
       } finally {
+        finished.set(true);
+        watchdog.interrupt();
+        try {
+          out.close();
+        } catch (Exception ignored) {
+        }
         if (adb != null) adb.close();
       }
+      final boolean result = ok;
+      AppData.uiHandler.post(() -> handle.run(result));
     }).start();
   }
 }

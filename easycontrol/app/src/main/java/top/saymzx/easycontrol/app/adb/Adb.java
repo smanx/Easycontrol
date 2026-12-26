@@ -7,8 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.HashMap;
-import java.util.Map;
 
 import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.entity.MyInterface;
@@ -16,7 +14,8 @@ import top.saymzx.easycontrol.app.entity.MyInterface;
 // 此部分代码摘抄借鉴了tananaev大佬的开源代码(https://github.com/tananaev/adblib)以及开源库dadb(https://github.com/mobile-dev-inc/dadb)
 // 因为官方adb协议文档写的十分糟糕，因此此部分代码的实现参考了cstyan大佬所整理的文档，再次进行感谢：https://github.com/cstyan/adbDocumentation
 public class Adb {
-  private boolean isClosed = false;
+  private volatile boolean isClosed = false;
+  private final java.util.concurrent.atomic.AtomicBoolean closeGuard = new java.util.concurrent.atomic.AtomicBoolean(false);
   private final AdbChannel channel;
   // 0=按通道类型自动选择（TCP 1MB / USB 15KB）；投屏流可传较小值以保持低延迟背压精度
   private final int requestedMaxData;
@@ -25,7 +24,8 @@ public class Adb {
   private final ConcurrentHashMap<Integer, BufferStream> connectionStreams = new ConcurrentHashMap<>(10);
   private final ConcurrentHashMap<Integer, BufferStream> openStreams = new ConcurrentHashMap<>(5);
   // open() 在发起连接时登记每个 localId 的背压水位，createNewStream() 读取（仅连接阶段短暂存在）
-  private final Map<Integer, Long> streamHighWater = new HashMap<>();
+  // 必须用线程安全 Map：open() 线程写、handleIn 线程读，无额外锁保护
+  private final ConcurrentHashMap<Integer, Long> streamHighWater = new ConcurrentHashMap<>();
 
   private final Thread handleInThread = new Thread(this::handleIn);
 
@@ -38,8 +38,13 @@ public class Adb {
   }
 
   public Adb(String address, int port, AdbKeyPair keyPair, int maxData, int socketBufferSize) throws Exception {
+    this(address, port, keyPair, maxData, socketBufferSize, 0);
+  }
+
+  // readTimeoutMs > 0 时该连接启用 SO_TIMEOUT（用于一次性文件拉取，避免网络异常时永久阻塞）
+  public Adb(String address, int port, AdbKeyPair keyPair, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
     this.requestedMaxData = maxData;
-    channel = new TcpChannel(address, port, socketBufferSize);
+    channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
     connect(keyPair);
   }
 
@@ -77,34 +82,55 @@ public class Adb {
     handleInThread.start();
   }
 
+  private static final long OPEN_TIMEOUT_MS = 15000L;
+  private static final long CLOSE_TIMEOUT_MS = 30000L;
+
+  // 等待流关闭：必须先检查条件再 wait，否则 handleIn 在调用方进入 wait 前已收到 CLSE 并 notifyAll，
+  // 通知会丢失导致永久挂起（表现为导出/安装到本机时偶尔一直转圈、流量为 0）。
+  private void waitStreamClosed(BufferStream bufferStream, long timeoutMs) throws InterruptedException {
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    synchronized (this) {
+      while (!bufferStream.isClosed() && !isClosed) {
+        long remain = deadline - System.currentTimeMillis();
+        if (remain <= 0) throw new InterruptedException("wait stream close timeout");
+        wait(remain);
+      }
+    }
+  }
+
   private BufferStream open(String destination, boolean canMultipleSend) throws InterruptedException {
     return open(destination, canMultipleSend, 0);
   }
 
   private BufferStream open(String destination, boolean canMultipleSend, long highWater) throws InterruptedException {
-    int localId = localIdPool++ * (canMultipleSend ? 1 : -1);
+    final int localId;
+    synchronized (this) {
+      localId = localIdPool++ * (canMultipleSend ? 1 : -1);
+    }
     // 记录该 localId 期望的背压水位，createNewStream 时取用
     streamHighWater.put(localId, highWater);
     writeToChannel(AdbProtocol.generateOpen(localId, destination));
-    BufferStream bufferStream;
-    do {
-      synchronized (this) {
-        wait();
+    BufferStream bufferStream = null;
+    long deadline = System.currentTimeMillis() + OPEN_TIMEOUT_MS;
+    // 条件谓词循环（先检查 openStreams 再 wait）：handleIn 可能在 wait 前就创建好流并 notifyAll，
+    // 同时带超时兜底，避免 adbd 无响应时永久等待
+    synchronized (this) {
+      while (!isClosed) {
+        bufferStream = openStreams.remove(localId);
+        if (bufferStream != null) break;
+        long remain = deadline - System.currentTimeMillis();
+        if (remain <= 0) break;
+        wait(remain);
       }
-      bufferStream = openStreams.get(localId);
-    } while (!isClosed && bufferStream == null);
-    openStreams.remove(localId);
+    }
     streamHighWater.remove(localId);
+    if (bufferStream == null) throw new InterruptedException("open stream timeout: " + destination);
     return bufferStream;
   }
 
   public String restartOnTcpip(int port) throws InterruptedException {
     BufferStream bufferStream = open("tcpip:" + port, false);
-    do {
-      synchronized (this) {
-        wait();
-      }
-    } while (!bufferStream.isClosed());
+    waitStreamClosed(bufferStream, CLOSE_TIMEOUT_MS);
     return new String(bufferStream.readByteArrayBeforeClose().array());
   }
 
@@ -144,16 +170,22 @@ public class Adb {
     // 传输完成，为了方便，文件日期定为2024.1.1 0:0
     bufferStream.write(AdbProtocol.generateSyncHeader("DONE", 1704038400));
     bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
-    do {
-      synchronized (this) {
-        wait();
-      }
-    } while (!bufferStream.isClosed());
+    waitStreamClosed(bufferStream, CLOSE_TIMEOUT_MS);
   }
 
   // 从被控端拉取文件到本地输出流（ADB sync RECV 协议）
+  // 接收侧启用 2MB 水位背压：大 APK 拉取时按消费端写入速度放行服务端，
+  // 避免 handleIn 无条件回 OKAY 导致 source 队列在真机内存中无限堆积（GC/OOM/卡死）。
+  private static final long PULL_SYNC_HIGH_WATER = 2 * 1024 * 1024L;
+
   public void pullFile(String remotePath, java.io.OutputStream out, MyInterface.MyFunctionInt handleProcess) throws Exception {
-    BufferStream bufferStream = open("sync:", false);
+    pullFile(remotePath, out, handleProcess, null);
+  }
+
+  // onActivity：每收到一块 sync DATA 就回调，用于拉取看门狗/进度保活（不能只依赖每 MB 回调，
+  // 否则慢速链路上第一 MB 耗时超过看门狗阈值会被误杀，表现为流量很低或刚起步就导出失败）。
+  public void pullFile(String remotePath, java.io.OutputStream out, MyInterface.MyFunctionInt handleProcess, Runnable onActivity) throws Exception {
+    BufferStream bufferStream = open("sync:", false, PULL_SYNC_HIGH_WATER);
     byte[] pathBytes = (remotePath + "\0").getBytes("UTF-8");
     ByteBuffer recvPacket = ByteBuffer.allocate(8 + pathBytes.length);
     recvPacket.put(AdbProtocol.generateSyncHeader("RECV", pathBytes.length));
@@ -162,7 +194,6 @@ public class Adb {
     bufferStream.write(recvPacket);
     long total = 0;
     int lastProcess = 0;
-    byte[] header = new byte[8];
     while (true) {
       byte[] h = bufferStream.readByteArray(8).array();
       String id = new String(h, 0, 4, "UTF-8");
@@ -171,6 +202,7 @@ public class Adb {
         byte[] data = bufferStream.readByteArray(size).array();
         out.write(data);
         total += size;
+        if (onActivity != null) onActivity.run();
         if (handleProcess != null && total > 0) {
           int p = (int) (total / 1048576); // 每 MB 回调一次进度
           if (p != lastProcess) { lastProcess = p; handleProcess.run(p); }
@@ -191,22 +223,14 @@ public class Adb {
 
   public String runAdbCmd(String cmd) throws Exception {
     BufferStream bufferStream = open("shell:" + cmd, true);
-    do {
-      synchronized (this) {
-        wait();
-      }
-    } while (!bufferStream.isClosed());
+    waitStreamClosed(bufferStream, CLOSE_TIMEOUT_MS);
     return new String(bufferStream.readByteArrayBeforeClose().array());
   }
 
   // 以 UTF-8 解码命令输出（用于读取含中文的文本文件）
   public String runAdbCmdUtf8(String cmd) throws Exception {
     BufferStream bufferStream = open("shell:" + cmd, true);
-    do {
-      synchronized (this) {
-        wait();
-      }
-    } while (!bufferStream.isClosed());
+    waitStreamClosed(bufferStream, CLOSE_TIMEOUT_MS);
     return new String(bufferStream.readByteArrayBeforeClose().array(), java.nio.charset.StandardCharsets.UTF_8);
   }
 
@@ -260,7 +284,9 @@ public class Adb {
           }
         }
       }
-    } catch (Exception ignored) {
+    } catch (Throwable ignored) {
+      // 必须捕获 Throwable（含 OOM）：handleIn 线程若因异常直接退出而不关闭流，
+      // 拉取线程会永远阻塞在 BufferNew.takeFirst()，表现为 loading 无限转圈、无流量。
       close();
     }
   }
@@ -317,7 +343,7 @@ public class Adb {
   }
 
   public void close() {
-    if (isClosed) return;
+    if (!closeGuard.compareAndSet(false, true)) return;
     isClosed = true;
     handleInThread.interrupt();
     for (Object bufferStream : connectionStreams.values().toArray()) ((BufferStream) bufferStream).close();

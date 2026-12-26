@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 public class BufferStream {
-  private boolean isClosed = false;
-  private boolean canWrite;
+  private volatile boolean isClosed = false;
+  private volatile boolean canWrite;
   private final boolean canMultipleSend;
 
   private final BufferNew source = new BufferNew();
@@ -20,7 +20,8 @@ public class BufferStream {
   // highWater <= 0 表示不启用背压（保持原行为，用于 control 等低流量通道）。
   private final long highWater;
   private final long lowWater;
-  private boolean okayPending = false;
+  // 背压 OKAY 挂起状态：handleIn 写、消费线程读/补发，必须保证跨线程可见并用锁保护
+  private volatile boolean okayPending = false;
   private int pendingArg1 = 0;
   private int pendingArg0 = 0;
 
@@ -58,28 +59,38 @@ public class BufferStream {
    */
   public boolean pushSourceWithAck(ByteBuffer byteBuffer, int arg1, int arg0) {
     if (byteBuffer != null) source.write(byteBuffer);
-    if (highWater > 0 && source.getSizeLong() >= highWater) {
-      // 超水位：挂起 OKAY，让 server 端阻塞
-      okayPending = true;
-      pendingArg1 = arg1;
-      pendingArg0 = arg0;
-      return false;
+    if (highWater > 0) {
+      synchronized (this) {
+        if (source.getSizeLong() >= highWater) {
+          // 超水位：挂起 OKAY，让 server 端阻塞
+          okayPending = true;
+          pendingArg1 = arg1;
+          pendingArg0 = arg0;
+          return false;
+        }
+      }
     }
     return true;
   }
 
   // 消费后由读取侧调用：source 降到低水位（或已空）时补发挂起的 OKAY
   private void checkPendingOkay() {
-    if (okayPending) {
+    if (highWater <= 0 || !okayPending) return;
+    int arg1;
+    int arg0;
+    synchronized (this) {
+      if (!okayPending) return;
       long size = source.getSizeLong();
-      if (size <= lowWater || size == 0) {
-        okayPending = false;
-        try {
-          underlySocketFunction.sendOkay(this, pendingArg1, pendingArg0);
-        } catch (Exception ignored) {
-          // 补发失败由底层 close 处理
-        }
-      }
+      if (size > lowWater && size != 0) return;
+      okayPending = false;
+      arg1 = pendingArg1;
+      arg0 = pendingArg0;
+    }
+    // 在锁外发送，避免与 handleIn 写通道形成锁顺序问题
+    try {
+      underlySocketFunction.sendOkay(this, arg1, arg0);
+    } catch (Exception ignored) {
+      // 补发失败由底层 close 处理
     }
   }
 
@@ -131,7 +142,7 @@ public class BufferStream {
     pollSink();
   }
 
-  public void setCanWrite(boolean canWrite) throws Exception {
+  public synchronized void setCanWrite(boolean canWrite) throws Exception {
     if (isClosed) return;
     this.canWrite = canWrite;
     if (canWrite) pollSink();
@@ -157,7 +168,7 @@ public class BufferStream {
     underlySocketFunction.flush(this);
   }
 
-  public void close() {
+  public synchronized void close() {
     if (isClosed) return;
     isClosed = true;
     source.close();
