@@ -10,7 +10,6 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.client.tools.ClientController;
 import top.saymzx.easycontrol.app.entity.AppData;
@@ -47,6 +46,8 @@ public class ScrcpyPlayer {
   // 解码器跟不上时，读取线程自然阻塞 → BufferStream 超过水位挂起 ADB OKAY → 服务端阻塞，
   // 让背压一路传递到编码端（由系统丢帧），避免帧队列越积越高造成持续延迟和等关键帧卡死。
   private final java.util.concurrent.atomic.AtomicLong videoBytes = new java.util.concurrent.atomic.AtomicLong();
+  private final java.util.concurrent.atomic.AtomicLong videoInputFrames = new java.util.concurrent.atomic.AtomicLong();
+  private final java.util.concurrent.atomic.AtomicLong videoRenderedFrames = new java.util.concurrent.atomic.AtomicLong();
   private volatile long bitrateLastTime = 0;
   private volatile double lastMbps = 0;
   private final Thread bitrateThread;
@@ -72,7 +73,7 @@ public class ScrcpyPlayer {
    * 读取一个视频数据块：可能是 session meta（尺寸变化）或普通帧。
    * 返回 null 表示读到 session meta（已处理尺寸）。
    */
-  private ScrcpyProtocol.Frame readVideoBlock(BufferStream bs) throws Exception {
+  private ScrcpyProtocol.Frame readVideoBlock(ByteStream bs) throws Exception {
     // 读 12 字节头（复用缓冲区，避免每帧分配）
     byte[] header = videoHeaderBuf.array();
     bs.readInto(header, 0, 12);
@@ -149,7 +150,10 @@ public class ScrcpyPlayer {
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
     ClientController frameController = Client.getClientController(uuid);
-    if (frameController != null) videoDecoder.setOnFrameRendered(frameController::onVideoFrameRendered);
+    videoDecoder.setOnFrameRendered(() -> {
+      videoRenderedFrames.incrementAndGet();
+      if (frameController != null) frameController.onVideoFrameRendered();
+    });
     // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
     // textureView 的显示比例，保证画面长边完整、不裁切。
     // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
@@ -223,11 +227,17 @@ public class ScrcpyPlayer {
         }
         // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
         videoBytes.addAndGet(f.size + 12L);
+        videoInputFrames.incrementAndGet();
         // 读取后立即解码；解码阻塞时不再继续读网络，自然将背压传回服务端（与 1.5.7 相同思路）
         videoDecoder.decode(f.dataBuffer, f.pts());
       }
     } catch (Exception e) {
-      if (!closed) PublicTools.logToast("scrcpy", "video: " + e.getMessage(), false);
+      if (!closed) {
+        PublicTools.logToast("scrcpy", "video: " + e.getMessage(), false);
+        // 直连 TCP 模式下没有 Adb.handleIn 统一收尾，流断开时主动关闭整个 ScrcpyStream，
+        // 让 ClientStream.isConnectionLost 触发自动重连，避免画面停住/黑屏不恢复
+        stream.close();
+      }
     }
   }
 
@@ -260,7 +270,10 @@ public class ScrcpyPlayer {
         }
       }
     } catch (Exception e) {
-      if (!closed) PublicTools.logToast("scrcpy", "audio: " + e.getMessage(), false);
+      if (!closed) {
+        PublicTools.logToast("scrcpy", "audio: " + e.getMessage(), false);
+        stream.close();
+      }
     }
   }
 
@@ -319,7 +332,7 @@ public class ScrcpyPlayer {
   }
 
   // 保留原始 readFrame（音频用）
-  private ScrcpyProtocol.Frame readFrame(BufferStream bs) throws Exception {
+  private ScrcpyProtocol.Frame readFrame(ByteStream bs) throws Exception {
     byte[] metaBytes = bs.readByteArray(12).array();
     ByteBuffer meta = ByteBuffer.wrap(metaBytes);
     long ptsAndFlags = ScrcpyProtocol.readFrameMeta(meta);
@@ -345,6 +358,7 @@ public class ScrcpyPlayer {
         stream.writeControl(data);
       }
     } catch (Exception ignored) {
+      if (!closed) stream.close();
     }
   }
 
@@ -361,6 +375,13 @@ public class ScrcpyPlayer {
         if (elapsed <= 0) continue;
         // Mbps = (bytes × 8 bits) / (elapsed ms / 1000) / 1e6 = bytes × 8 / elapsed / 1000
         lastMbps = bytes * 8.0 / elapsed / 1000.0;
+        long inFrames = videoInputFrames.getAndSet(0);
+        long outFrames = videoRenderedFrames.getAndSet(0);
+        double inFps = elapsed > 0 ? inFrames * 1000.0 / elapsed : 0;
+        double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
+        android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
+          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d",
+          inFps, outFps, lastMbps, VideoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1));
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
           ClientController cc = Client.getClientController(uuid);

@@ -3,7 +3,9 @@ package top.saymzx.easycontrol.app.buffer;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-public class BufferStream {
+import top.saymzx.easycontrol.app.scrcpy.ByteStream;
+
+public class BufferStream implements ByteStream {
   private volatile boolean isClosed = false;
   private volatile boolean canWrite;
   private final boolean canMultipleSend;

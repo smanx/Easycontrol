@@ -34,9 +34,17 @@ public class ScrcpyStream {
   // 音频单独走独立 ADB 连接：避免大流量视频帧挤占同一 handleIn/TCP，降低音频抖动
   private final Adb audioAdb;
   private final BufferStream serverShell;
-  public final BufferStream videoStream;
-  public final BufferStream audioStream;
-  public final BufferStream controlStream;
+  public final ByteStream videoStream;
+  public final ByteStream audioStream;
+  public final ByteStream controlStream;
+  // 直连 TCP 模式：WiFi/网络设备绕过 adbd 与 ADB 协议封装，降低视频延迟和抖动；
+  // USB 连接仍走 localabstract ADB 隧道。
+  private final boolean useDirect;
+  private static final int DIRECT_PORT_BASE = 20000;
+  private static final int DIRECT_PORT_SPAN = 12000; // 端口落在 20000..31999，避开系统临时端口区间
+  private static final int VIDEO_DIRECT_RECV_BUFFER = 64 * 1024;
+  private static final int AUDIO_DIRECT_RECV_BUFFER = 8 * 1024;
+  private static final int CONTROL_DIRECT_RECV_BUFFER = 4 * 1024;
   // 非 final：旋转导致 session meta 尺寸变化时同步更新，保证触摸坐标换算用实际画面尺寸
   public volatile int videoWidth;
   public volatile int videoHeight;
@@ -58,6 +66,8 @@ public class ScrcpyStream {
   public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride, int scid) throws Exception {
     this.scid = scid;
     this.isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    this.useDirect = !device.isLinkDevice();
+    // 直连 TCP 模式：video/audio/control 走独立 TCP 连接，不再需要额外 ADB 连接分流
     // scrcpy 规则：scid<=0 → "scrcpy"；否则 socket 名为 "scrcpy_%08x"（8 位十六进制）
     this.socketName = scid <= 0 ? "scrcpy" : String.format(java.util.Locale.ROOT, "scrcpy_%08x", scid);
     // 每个投屏实例使用独立 ADB 连接（不进共享缓存）：多实例时关闭其中一个不能影响其他实例。
@@ -70,15 +80,18 @@ public class ScrcpyStream {
     ownAdb = tmpAdb != null;
     adb = tmpAdb == null ? AdbTools.connectADB(device) : tmpAdb;
     // 控制通道独立连接：失败则回退到实例 adb，保证功能可用（只是没有分离收益）
+    // 直连 TCP 模式下无需额外 ADB 连接
     Adb tmpControl = null;
-    try {
-      tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
-    } catch (Exception ignored) {
+    if (!useDirect) {
+      try {
+        tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
+      } catch (Exception ignored) {
+      }
     }
     controlAdb = tmpControl == null ? adb : tmpControl;
     // 音频也走独立 ADB 连接（失败回退共享 adb；未启用音频时不额外建连接）
     Adb tmpAudio = null;
-    if (withAudio) {
+    if (!useDirect && withAudio) {
       try {
         tmpAudio = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
       } catch (Exception ignored) {
@@ -137,12 +150,28 @@ public class ScrcpyStream {
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;
+    // 直连 TCP 端口：由 scid 稳定映射到非临时端口段，多个实例一般不会冲突
+    int directIndex = scid % DIRECT_PORT_SPAN;
+    if (directIndex < 0) directIndex += DIRECT_PORT_SPAN;
+    int directPort = useDirect ? DIRECT_PORT_BASE + directIndex : 0;
+    // 镜像模式连接前先主动 WAKEUP：若被控端屏幕本来处于熄灭状态，scrcpy 先创建的虚拟显示
+    // 在随后亮屏时不会恢复出帧，表现为投屏窗口一直黑屏。先点亮再启动 server 可稳定出画面。
+    if (isMirror && device.wakeOnConnect) {
+      try {
+        adb.runAdbCmd("input keyevent KEYCODE_WAKEUP");
+        Thread.sleep(300);
+      } catch (Exception ignored) {
+      }
+    }
     StringBuilder cmd = new StringBuilder();
     cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
        .append(SERVER_VERSION).append(" ")
        .append("scid=").append(scid <= 0 ? "-1" : String.format(java.util.Locale.ROOT, "%08x", scid)).append(" ")
-       .append("tunnel_forward=true ")
-       .append("video=true ")
+       .append("tunnel_forward=true ");
+    if (useDirect) {
+      cmd.append("direct_tcp_port=").append(directPort).append(" ");
+    }
+    cmd.append("video=true ")
        .append("audio=").append(withAudio).append(" ")
        .append("control=true ")
        .append("max_size=").append(maxSize).append(" ")
@@ -213,19 +242,50 @@ public class ScrcpyStream {
     serverShell = adb.getShell();
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
 
-    // 4. 等待 server 起来并接受三个连接（LocalServerSocket accept 顺序：video, audio, control）
-    // 注意：ADB 的 localabstract 连接是主控端主动连，对应 server 的 accept。
-    // 不再固定 sleep(300)：直接重试连接，server 就绪即刻进入，缩短冷启动等待
-    videoStream = connectWithRetry(VIDEO_HIGH_WATER);
-    byte[] dummy = new byte[1];
-    if (sendDummyByte) videoStream.readByteArray(1); // 握手探测字节（若开启）
-
-    audioStream = withAudio ? connectWithRetry(AUDIO_HIGH_WATER, audioAdb) : null;
-    if (audioStream != null && sendDummyByte) audioStream.readByteArray(1);
-
-    // control 走独立 ADB 连接，与 video/audio 物理隔离
-    controlStream = connectWithRetry(0, controlAdb);
-    if (sendDummyByte) controlStream.readByteArray(1);
+    // 4. 等待 server 起来并接受三个连接（server 接受顺序：video, audio, control）
+    // 直连 TCP：主控端直接连接被控端 IP 的 directPort，绕开 adbd/ADB 协议中转；
+    // 若直连不可达（模拟器 NAT、端口转发环境等），自动回退到 localabstract ADB 隧道。
+    // 服务端同时监听两种入口，按连接先后接受，因此混合/回退都能工作。
+    if (useDirect) {
+      String host = top.saymzx.easycontrol.app.helper.PublicTools.getIp(device.address);
+      ByteStream v = null;
+      ByteStream a = null;
+      ByteStream c = null;
+      try {
+        v = connectDirectWithRetry(host, directPort, VIDEO_DIRECT_RECV_BUFFER, 1800);
+      } catch (Exception e) {
+        android.util.Log.i("Easycontrol_stream", "direct tcp unavailable, fallback to adb tunnel: " + e.getMessage());
+      }
+      if (v == null) {
+        v = connectWithRetry(VIDEO_HIGH_WATER);
+        a = withAudio ? connectWithRetry(AUDIO_HIGH_WATER, audioAdb) : null;
+        c = connectWithRetry(0, controlAdb);
+      } else {
+        if (withAudio) {
+          try {
+            a = connectDirectWithRetry(host, directPort, AUDIO_DIRECT_RECV_BUFFER, 800);
+          } catch (Exception e) {
+            a = connectWithRetry(AUDIO_HIGH_WATER, audioAdb);
+          }
+        }
+        try {
+          c = connectDirectWithRetry(host, directPort, CONTROL_DIRECT_RECV_BUFFER, 800);
+        } catch (Exception e) {
+          c = connectWithRetry(0, controlAdb);
+        }
+      }
+      videoStream = v;
+      audioStream = a;
+      controlStream = c;
+    } else {
+      videoStream = connectWithRetry(VIDEO_HIGH_WATER);
+      audioStream = withAudio ? connectWithRetry(AUDIO_HIGH_WATER, audioAdb) : null;
+      // control 走独立 ADB 连接，与 video/audio 物理隔离
+      controlStream = connectWithRetry(0, controlAdb);
+    }
+    if (sendDummyByte) {
+      videoStream.readByteArray(1); // 握手探测字节（若开启）
+    }
 
     // 5. 读设备元信息：64 字节设备名（UTF-8，0 填充）
     byte[] deviceName = videoStream.readByteArray(64).array();
@@ -247,6 +307,10 @@ public class ScrcpyStream {
     } else {
       audioCodecId = 0;
     }
+    // 握手完成，清除直连 socket 的握手读超时，正常串流阶段阻塞读由 TCP 背压控制
+    if (videoStream instanceof SocketByteStream) ((SocketByteStream) videoStream).setReadTimeout(0);
+    if (audioStream instanceof SocketByteStream) ((SocketByteStream) audioStream).setReadTimeout(0);
+    if (controlStream instanceof SocketByteStream) ((SocketByteStream) controlStream).setReadTimeout(0);
   }
 
   // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
@@ -282,6 +346,24 @@ public class ScrcpyStream {
     throw new Exception("connect scrcpy server failed", last);
   }
 
+  private ByteStream connectDirectWithRetry(String host, int port, int receiveBufferSize, long deadlineMs) throws Exception {
+    long deadline = System.currentTimeMillis() + deadlineMs;
+    Exception last = null;
+    while (System.currentTimeMillis() < deadline) {
+      try {
+        ByteStream stream = new SocketByteStream(host, port, receiveBufferSize, 350);
+        if (!stream.isClosed()) return stream;
+      } catch (java.net.SocketTimeoutException e) {
+        // 连接超时通常说明该地址/端口被 NAT/防火墙丢弃（无法直达），立即回退避免白等
+        throw e;
+      } catch (Exception e) {
+        last = e;
+      }
+      Thread.sleep(60);
+    }
+    throw new Exception("connect scrcpy direct tcp failed: " + host + ":" + port, last);
+  }
+
   // 读取内置 server jar（缓存到进程内，避免每次连接重复读 assets/分配）
   private static byte[] getServerJarBytes() throws Exception {
     byte[] cached = serverJarCache;
@@ -299,7 +381,7 @@ public class ScrcpyStream {
     }
   }
 
-  private ByteBuffer readIntBytes(BufferStream stream, int size) throws Exception {
+  private ByteBuffer readIntBytes(ByteStream stream, int size) throws Exception {
     return stream.readByteArray(size);
   }
 
