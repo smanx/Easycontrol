@@ -150,12 +150,6 @@ public class ScrcpyStream {
     if (maxSizeOverride != null) maxSize = maxSizeOverride;
     // 拖拽自适应：视频尺寸须等于虚拟屏尺寸（1:1），max_size 必须为 0，否则 resize 后画面被 clamp
     if (device.dragResize && !isMirror) maxSize = 0;
-    // 码流最大宽度：独立限制编码输出码流分辨率（scrcpy max_size=长边上限），
-    // 与目标渲染分辨率解耦，允许在自定义目标分辨率基础上单独压低码流清晰度。
-    // 拖拽自适应要求视频与虚拟屏 1:1，不叠加码流缩放。
-    if (device.streamMaxWidth > 0 && !(device.dragResize && !isMirror)) {
-      maxSize = maxSize > 0 ? Math.min(maxSize, device.streamMaxWidth) : device.streamMaxWidth;
-    }
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;

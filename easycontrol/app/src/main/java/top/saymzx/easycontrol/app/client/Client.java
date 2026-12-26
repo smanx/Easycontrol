@@ -229,13 +229,10 @@ public class Client {
           }
         }
         int targetLong = Math.max(targetW, targetH);
-        // 码流最大宽度/最大大小可能进一步压低实际编码码流分辨率（与 ScrcpyStream 的 max_size 计算保持一致）
+        // 最大大小可能进一步压低实际编码码流分辨率（与 ScrcpyStream 的 max_size 计算保持一致）
         int streamCap = device.maxSize;
         if (!isMirror && hasCustomResolution && streamCap != 0) {
           streamCap = Math.max(streamCap, Math.max(device.customResolutionWidth, device.customResolutionHeight));
-        }
-        if (device.streamMaxWidth > 0 && !(device.dragResize && !isMirror)) {
-          streamCap = streamCap > 0 ? Math.min(streamCap, device.streamMaxWidth) : device.streamMaxWidth;
         }
         int streamLong = streamCap > 0 ? Math.min(streamCap, targetLong) : targetLong;
         if (decoderMax > 0 && streamLong > decoderMax) {
@@ -322,7 +319,6 @@ public class Client {
         && cur.customResolutionWidth == target.customResolutionWidth
         && cur.customResolutionHeight == target.customResolutionHeight
         && cur.maxSize == target.maxSize
-        && cur.streamMaxWidth == target.streamMaxWidth
         && cur.ppi == target.ppi
         && cur.maxFps == target.maxFps
         && cur.maxVideoBit == target.maxVideoBit

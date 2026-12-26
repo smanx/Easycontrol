@@ -18,8 +18,7 @@ public class Device {
   public boolean isAudio = false;
   // 画面最大边长（控制清晰度）：0 = 跟随分辨率（scrcpy max_size=0，不缩放）
   public int maxSize = 0;
-  // 码流最大宽度：独立限制视频码流分辨率（长边上限），0 = 不限制/跟随目标分辨率。
-  // 与目标渲染分辨率（customResolutionWidth/Height）解耦，可单独压低编码码流清晰度。
+  // 已废弃：旧版“码流最大宽度”字段（仅保留数据库/备份兼容，读取时合并进 maxSize 并清零）
   public int streamMaxWidth = 0;
   public int maxFps = 60;
   public int maxVideoBit = 10;

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 全屏投屏菜单贴边按钮内的指示：3 个连续竖向小圆点（横向贴边时由代码旋转 90°） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="3dp"
+  android:height="13dp"
+  android:viewportWidth="6"
+  android:viewportHeight="26">
+  <path
+    android:fillColor="#FFFFFFFF"
+    android:pathData="M3,0a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z" />
+  <path
+    android:fillColor="#FFFFFFFF"
+    android:pathData="M3,10a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z" />
+  <path
+    android:fillColor="#FFFFFFFF"
+    android:pathData="M3,20a3,3 0 1,0 0,6a3,3 0 1,0 0,-6z" />
+</vector>

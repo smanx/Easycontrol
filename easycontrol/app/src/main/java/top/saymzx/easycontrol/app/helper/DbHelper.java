@@ -455,7 +455,18 @@ public class DbHelper extends SQLiteOpenHelper {
         }
       }
     }
+    mergeLegacyStreamMaxWidth(device);
     return device;
+  }
+
+  // 旧版“码流最大宽度”已废弃并与“最大大小”合并：读取旧数据时取两者中较小的非零值
+  private static void mergeLegacyStreamMaxWidth(Device device) {
+    if (device.streamMaxWidth > 0) {
+      device.maxSize = device.maxSize > 0
+        ? Math.min(device.maxSize, device.streamMaxWidth)
+        : device.streamMaxWidth;
+      device.streamMaxWidth = 0;
+    }
   }
 
   // ===== 设备列表导入导出（JSON，带版本号）=====
@@ -475,7 +486,6 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("listenClip", d.listenClip);
     o.put("isAudio", d.isAudio);
     o.put("maxSize", d.maxSize);
-    o.put("streamMaxWidth", d.streamMaxWidth);
     o.put("maxFps", d.maxFps);
     o.put("maxVideoBit", d.maxVideoBit);
     o.put("useH265", d.useH265);
@@ -533,7 +543,11 @@ public class DbHelper extends SQLiteOpenHelper {
     d.listenClip = o.optBoolean("listenClip", true);
     d.isAudio = o.optBoolean("isAudio", false);
     d.maxSize = o.optInt("maxSize", 0);
-    d.streamMaxWidth = o.optInt("streamMaxWidth", 0);
+    // 兼容旧备份中的“码流最大宽度”：合并到最大大小后丢弃
+    int legacyStreamMaxWidth = o.optInt("streamMaxWidth", 0);
+    if (legacyStreamMaxWidth > 0) {
+      d.maxSize = d.maxSize > 0 ? Math.min(d.maxSize, legacyStreamMaxWidth) : legacyStreamMaxWidth;
+    }
     d.maxFps = o.optInt("maxFps", 60);
     d.maxVideoBit = o.optInt("maxVideoBit", 10);
     d.useH265 = o.optBoolean("useH265", false);

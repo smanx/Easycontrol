@@ -131,7 +131,6 @@ public final class AppStore {
     target.maxFps = cfg.maxFps;
     target.maxVideoBit = cfg.maxVideoBit;
     target.maxSize = cfg.maxSize;
-    target.streamMaxWidth = cfg.streamMaxWidth;
     target.useH265 = cfg.useH265;
     target.ppi = cfg.ppi;
     target.customResolutionOnConnect = cfg.customResolutionOnConnect;

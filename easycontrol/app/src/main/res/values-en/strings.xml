@@ -186,9 +186,6 @@
   <string name="device_max_size">Resolution</string>
   <string name="device_max_size_detail">Set max resolution; Follow resolution keeps clarity equal to resolution (no scaling)</string>
   <string name="device_max_size_follow">Follow resolution</string>
-  <string name="device_stream_max_width">Max stream width</string>
-  <string name="device_stream_max_width_detail">Caps the encoded video stream resolution (long edge), independent of the target render resolution; Unlimited follows target resolution</string>
-  <string name="device_stream_max_width_none">Unlimited</string>
   <string name="device_max_fps">FPS</string>
   <string name="device_max_fps_detail">Frame per seconds</string>
   <string name="device_max_video_bit">Bitrate</string>

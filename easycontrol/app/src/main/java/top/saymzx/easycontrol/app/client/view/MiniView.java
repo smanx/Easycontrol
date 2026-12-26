@@ -8,6 +8,7 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 
 import java.nio.ByteBuffer;
@@ -233,9 +234,14 @@ public class MiniView {
     return EDGE_NONE;
   }
 
-  // 3 秒无操作：边缘 -> 缩成极小按钮吸附边框；中间 -> 半透明
+  // 3 秒无操作：边缘 -> 缩成极小按钮吸附边框；中间或贴边按钮 -> 半透明
   private void onIdleTimeout() {
-    if (device == null || clientController == null || dragging || collapsed) return;
+    if (device == null || clientController == null || dragging) return;
+    if (collapsed) {
+      // 贴边吸附按钮 3 秒无操作同样淡出为半透明
+      miniView.getRoot().animate().alpha(IDLE_ALPHA).setDuration(250).start();
+      return;
+    }
     int side = currentEdgeSide();
     if (side != EDGE_NONE) collapseToEdge(side);
     else miniView.getRoot().animate().alpha(IDLE_ALPHA).setDuration(250).start();
@@ -252,6 +258,18 @@ public class MiniView {
     miniView.getRoot().animate().cancel();
     miniView.getRoot().setAlpha(1f);
     miniView.miniExpanded.setVisibility(View.GONE);
+    // 贴边方向决定横竖：左右边为竖条+中间竖杠，上下边为横条+中间横杠
+    boolean vertical = side == EDGE_LEFT || side == EDGE_RIGHT;
+    int thick = PublicTools.dp2px(16f);
+    int len = PublicTools.dp2px(44f);
+    ViewGroup.LayoutParams tabLp = miniView.miniCollapsed.getLayoutParams();
+    tabLp.width = vertical ? thick : len;
+    tabLp.height = vertical ? len : thick;
+    miniView.miniCollapsed.setLayoutParams(tabLp);
+    ViewGroup.LayoutParams barLp = miniView.miniCollapsedHandle.getLayoutParams();
+    barLp.width = vertical ? PublicTools.dp2px(3f) : PublicTools.dp2px(18f);
+    barLp.height = vertical ? PublicTools.dp2px(18f) : PublicTools.dp2px(3f);
+    miniView.miniCollapsedHandle.setLayoutParams(barLp);
     miniView.miniCollapsed.setVisibility(View.VISIBLE);
     int[] cs = measureRoot();
     int cw = cs[0];
@@ -288,6 +306,8 @@ public class MiniView {
     device.miniY = y;
     miniView.getRoot().requestLayout();
     AppData.windowManager.updateViewLayout(miniView.getRoot(), miniViewParams);
+    // 贴边小按钮出现后同样 3 秒无操作变半透明
+    scheduleIdle();
   }
 
   // 点击极小按钮/半透明按钮后还原为两按钮组合、全不透明

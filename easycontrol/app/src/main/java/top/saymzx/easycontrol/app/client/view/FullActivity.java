@@ -190,11 +190,8 @@ public class FullActivity extends Activity implements SensorEventListener {
       edgeLp.topMargin = Math.max(0, screen[1] - thick);
     }
     activityFullBinding.buttonMoreEdge.setLayoutParams(edgeLp);
-    // 小按钮内的指示条方向随贴边方向切换
-    android.view.ViewGroup.LayoutParams handleLp = activityFullBinding.buttonMoreEdgeHandle.getLayoutParams();
-    handleLp.width = horizontal ? PublicTools.dp2px(18f) : PublicTools.dp2px(3f);
-    handleLp.height = horizontal ? PublicTools.dp2px(3f) : PublicTools.dp2px(18f);
-    activityFullBinding.buttonMoreEdgeHandle.setLayoutParams(handleLp);
+    // 小按钮内的 3 个连续小点方向随贴边方向切换（左右边竖向排列，上下边横向排列）
+    activityFullBinding.buttonMoreEdgeHandle.setRotation(horizontal ? 90f : 0f);
     moreCollapsed = true;
     moreCollapsedSide = side;
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);

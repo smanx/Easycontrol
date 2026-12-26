@@ -72,6 +72,7 @@
     android:visibility="gone">
 
     <View
+      android:id="@+id/mini_collapsed_handle"
       android:layout_width="3dp"
       android:layout_height="18dp"
       android:layout_gravity="center"

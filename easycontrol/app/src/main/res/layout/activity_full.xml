@@ -109,13 +109,13 @@
     android:elevation="6dp"
     android:visibility="gone">
 
-    <View
+    <ImageView
       android:id="@+id/button_more_edge_handle"
       android:layout_width="3dp"
-      android:layout_height="18dp"
+      android:layout_height="13dp"
       android:layout_gravity="center"
-      android:background="@drawable/background_cron"
-      android:backgroundTint="@color/onButton" />
+      android:src="@drawable/floating_more_edge_dots"
+      android:tint="@color/onButton" />
   </FrameLayout>
 
   <!-- 导航条显示时用的固定三点按钮（展开控制条入口）；隐藏导航条后由悬浮按钮接管 -->
