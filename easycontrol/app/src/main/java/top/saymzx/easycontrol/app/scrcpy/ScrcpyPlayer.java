@@ -58,6 +58,11 @@ public class ScrcpyPlayer {
 
   // 视频帧头复用缓冲（仅视频线程使用）
   private final ByteBuffer videoHeaderBuf = ByteBuffer.wrap(new byte[12]);
+  // 视频帧负载复用缓冲（仅视频线程使用）：避免每帧 new byte[] + new Frame + ByteBuffer.wrap
+  // 产生大量短命对象引发 GC 停顿，也省掉一次中间 byte[] 分配。
+  private byte[] videoPayloadBuf = new byte[64 * 1024];
+  private ByteBuffer videoPayload = ByteBuffer.wrap(videoPayloadBuf);
+  private final ScrcpyProtocol.Frame videoFrame = new ScrcpyProtocol.Frame();
   // 音频编码模式（AAC/OPUS）：单帧槽位丢弃积压只留最新（每帧独立可解码，丢弃无害）。
   private final Object audioLock = new Object();
   private ScrcpyProtocol.Frame latestAudioFrame = null;
@@ -89,12 +94,20 @@ public class ScrcpyPlayer {
     // 普通帧：前 8 字节是 ptsAndFlags，后 4 字节是 size
     long ptsAndFlags = (first << 32) | (videoHeaderBuf.getInt() & 0xFFFFFFFFL);
     int size = videoHeaderBuf.getInt();
-    ScrcpyProtocol.Frame f = new ScrcpyProtocol.Frame();
-    // 单块内直接共享 slice，跨块才拷贝拼帧，省一次 byte[] 复制
-    f.dataBuffer = bs.readByteBuffer(size);
-    f.size = size;
-    f.ptsAndFlags = ptsAndFlags;
-    return f;
+    if (size < 0 || size > (16 << 20)) throw new java.io.IOException("invalid video packet size: " + size);
+    if (size > videoPayloadBuf.length) {
+      // 按 2 倍扩容，避免大关键帧后每帧频繁扩容
+      int newCap = Math.max(size, Math.min(16 << 20, videoPayloadBuf.length * 2));
+      videoPayloadBuf = new byte[newCap];
+      videoPayload = ByteBuffer.wrap(videoPayloadBuf);
+    }
+    bs.readInto(videoPayloadBuf, 0, size);
+    videoPayload.clear();
+    videoPayload.limit(size);
+    videoFrame.dataBuffer = videoPayload;
+    videoFrame.size = size;
+    videoFrame.ptsAndFlags = ptsAndFlags;
+    return videoFrame;
   }
 
   /**

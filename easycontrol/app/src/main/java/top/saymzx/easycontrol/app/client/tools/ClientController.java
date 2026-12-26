@@ -55,9 +55,11 @@ public class ClientController implements TextureView.SurfaceTextureListener {
   private volatile ClientPlayer clientPlayer;
   private volatile boolean playerStarting = false;
   // 投屏性能信息（FPS/速率/分辨率），由全屏/小窗的 HUD 订阅显示
+  // FPS 统计用独立锁，避免解码输出回调阻塞在 ClientController 监视器上（视图切换等同步方法持锁较重）
+  private final Object fpsLock = new Object();
   private long fpsFrameCount = 0;
   private long fpsLastTime = 0;
-  private int lastFps = 0;
+  private volatile int lastFps = 0;
   private double lastMbps = 0;
   private java.lang.ref.WeakReference<PerfHud> perfHudRef;
   // 远端性能采集线程（低频 3s，按需执行，HUD 关闭或不勾选远端项时不产生开销）
@@ -261,18 +263,23 @@ public class ClientController implements TextureView.SurfaceTextureListener {
     clientPlayer = player;
   }
 
-  public synchronized void onVideoFrameRendered() {
-    // 每渲染一帧统计一次 FPS（由解码输出回调驱动，替代 TextureView 回调）
-    fpsFrameCount++;
-    long now = System.currentTimeMillis();
-    if (fpsLastTime == 0) fpsLastTime = now;
-    long elapsed = now - fpsLastTime;
-    if (elapsed >= 1000) {
-      lastFps = (int) (fpsFrameCount * 1000 / elapsed);
-      fpsFrameCount = 0;
-      fpsLastTime = now;
-      AppData.uiHandler.post(this::updatePerfText);
+  public void onVideoFrameRendered() {
+    // 每渲染一帧统计一次 FPS（由解码输出回调驱动，替代 TextureView 回调）。
+    // 不与方法级 synchronized 共用监视器：解码输出回调只做极轻量的计数，不能被 UI 视图切换卡住。
+    boolean postUpdate = false;
+    synchronized (fpsLock) {
+      fpsFrameCount++;
+      long now = System.currentTimeMillis();
+      if (fpsLastTime == 0) fpsLastTime = now;
+      long elapsed = now - fpsLastTime;
+      if (elapsed >= 1000) {
+        lastFps = (int) (fpsFrameCount * 1000 / elapsed);
+        fpsFrameCount = 0;
+        fpsLastTime = now;
+        postUpdate = true;
+      }
     }
+    if (postUpdate) AppData.uiHandler.post(this::updatePerfText);
   }
 
   public Device getDevice() {

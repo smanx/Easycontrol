@@ -202,7 +202,12 @@ public class ScrcpyStream {
        .append("control=true ")
        .append("max_size=").append(maxSize).append(" ")
        .append("video_bit_rate=").append(device.maxVideoBit * 1000000L).append(" ")
-       .append("max_fps=").append(device.maxFps).append(" ")
+       // 编码帧率提示：
+       // 开启“连接时关闭背光”后物理屏被强制熄灭，SurfaceFlinger 送显/合成帧率会落到 60Hz。
+       // 此时若仍把 max-fps-to-encoder 设为 60，高通编码器节流会因帧间隔抖动过度丢帧
+       // （实测 720x1600 H265 下掉到 ~49fps，解码排队 46ms→54ms 且出现 90ms 抖动尖峰）。
+       // 设为 0 让编码器跟随面板实际节奏出帧，可恢复 60fps 与低延迟；选择 90 或其他限帧值时保持不变。
+       .append("max_fps=").append(device.lightOffOnConnect && device.maxFps == 60 ? 0 : device.maxFps).append(" ")
        // 视频编码格式：按配置的"使用H265"决定，设备不支持 H265 硬解时回退 H264 避免花屏。
         .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265()) ? "h265" : "h264").append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
