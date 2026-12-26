@@ -43,11 +43,11 @@ public class ClientPlayer {
       }
       Surface surface = controller.getCurrentSurface();
       if (surface == null || !surface.isValid()) throw new Exception("surface not ready");
-      // 虚拟屏模式必须传 turnScreenOff=false：否则 ScrcpyPlayer 构造末尾会按 lightOffOnConnect(=1)
-      // 再发 SET_DISPLAY_POWER(false) 把刚点亮的虚拟屏关掉，且 server cleanUp 退出时执行
-      // powerOffScreen 关闭主屏、触发系统 Dozing —— 这是单应用投屏白屏的根因。
-      // 「连接时关背光」只对镜像模式(真实主屏)有意义。
-      boolean turnScreenOff = controller.getDevice().lightOffOnConnect && isMirror;
+      // 连接时关闭背光（scrcpy 工具参数，两种投屏方式都生效）：
+      // - 屏幕原本亮着：连接建立、视频就绪后用 SET_DISPLAY_POWER(false) 关背光（并注册 cleanUp 断开恢复亮屏）；
+      // - 屏幕原本已熄灭：连接前已跳过预唤醒，这里不再发任何电源指令，保持全程熄灭且断开后不被 cleanUp 点亮；
+      // - 未开启关闭背光：不处理。
+      boolean turnScreenOff = controller.getDevice().lightOffOnConnect && stream.initialScreenOn;
       scrcpyPlayer = new ScrcpyPlayer(stream, surface, controller.getDevice().isAudio, uuid,
         turnScreenOff);
       controller.setClientPlayer(this);

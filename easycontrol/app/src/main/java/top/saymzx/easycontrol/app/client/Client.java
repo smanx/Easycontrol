@@ -447,6 +447,14 @@ public class Client {
     notifyDeviceListUpdated();
     // 断开后 ADB 电源操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
     runPowerActions(device, false);
+    // 连接时关闭背光且连接前屏幕本来熄灭：若未配置断开后 ADB 电源操作，
+    // 断开时将系统恢复到 Asleep（避免镜像/虚拟屏保活后停留在 Awake 且背光关闭的状态）
+    if (device.lightOffOnConnect && clientStream != null && clientStream.getScrcpyStream() != null
+        && !clientStream.getScrcpyStream().initialScreenOn
+        && !device.wakeOnCloseAdb && !device.sleepOnCloseAdb
+        && !device.lockOnCloseAdb && !device.unlockOnCloseAdb) {
+      AdbTools.runOnceCmd(device, "input keyevent 223", ignored -> { });
+    }
     // 关闭组件：先通知控制器移除界面（hide 通过 uiHandler 异步执行），再在后台释放解码器/流
     if (clientController != null) clientController.close();
     if (clientPlayer != null) clientPlayer.close();

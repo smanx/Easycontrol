@@ -17,6 +17,7 @@
   <string name="cast_config">Configure</string>
   <string name="cast_reset_config">Reset to default</string>
   <string name="cast_save_config">Save</string>
+  <string name="cast_edit_settings">Edit settings</string>
   <string name="cast_cfg_mark">App config</string>
   <string name="cast_dev_cfg_mark">Device config</string>
   <string name="app_name_dev">LiteControlBeta</string>

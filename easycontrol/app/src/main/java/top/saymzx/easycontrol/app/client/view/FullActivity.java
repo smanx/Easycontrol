@@ -93,9 +93,13 @@ public class FullActivity extends Activity implements SensorEventListener {
     return EDGE_BOTTOM;
   }
 
-  // 悬浮按钮空闲：中间 → 淡化；靠近边缘 → 吸附并缩成小按钮
+  // 悬浮按钮空闲：中间圆形按钮 → 淡化；靠近边缘 → 吸附缩成小按钮；贴边小按钮空闲 → 同样淡化
   private void onMoreIdle() {
-    if (activityFullBinding.barView.getVisibility() == View.VISIBLE || moreCollapsed) return;
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE) return;
+    if (moreCollapsed) {
+      activityFullBinding.buttonMoreEdge.animate().alpha(MORE_FADE_ALPHA).setDuration(400).start();
+      return;
+    }
     int side = nearestEdgeSide();
     if (side != EDGE_NONE) {
       collapseMoreToEdge(side);
@@ -104,11 +108,12 @@ public class FullActivity extends Activity implements SensorEventListener {
     }
   }
 
-  // 恢复悬浮按钮不透明并重新计时；菜单展开时不淡化
+  // 恢复当前形态悬浮按钮不透明并重新计时；菜单展开时不淡化
   private void wakeMore() {
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    if (!moreCollapsed) activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
-    if (activityFullBinding.barView.getVisibility() != View.VISIBLE && !moreCollapsed)
+    View target = moreCollapsed ? activityFullBinding.buttonMoreEdge : activityFullBinding.buttonMore;
+    target.animate().alpha(1f).setDuration(120).start();
+    if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
       AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
   }
 
@@ -193,8 +198,11 @@ public class FullActivity extends Activity implements SensorEventListener {
     moreCollapsed = true;
     moreCollapsedSide = side;
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    activityFullBinding.buttonMoreEdge.animate().cancel();
     activityFullBinding.buttonMoreEdge.setAlpha(1f);
     refreshFloatingMoreVisibility();
+    // 贴边小按钮出现后同样 3 秒无操作变半透明
+    wakeMore();
   }
 
   // 点击贴边小按钮：恢复普通悬浮按钮，并按需直接展开控制条
@@ -565,11 +573,8 @@ public class FullActivity extends Activity implements SensorEventListener {
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     refreshFloatingMoreVisibility();
     if (!isShow) {
-      if (!moreCollapsed) {
-        activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
-        if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
-          AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
-      }
+      // 恢复当前悬浮按钮（圆形或贴边小按钮）不透明并重新开始 3 秒闲置计时
+      wakeMore();
       // 首次隐藏导航条时提示一次用法
       android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
       if (!tips.getBoolean("floating_more", false)) {

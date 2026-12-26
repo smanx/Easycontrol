@@ -35,6 +35,8 @@
       android:layout_height="wrap_content"
       android:layout_marginStart="4dp"
       android:layout_weight="1"
+      android:ellipsize="end"
+      android:maxLines="1"
       android:textColor="@color/onBackground"
       android:textSize="@dimen/middleFont"
       android:textStyle="bold"
@@ -48,6 +50,16 @@
       android:contentDescription="@string/device_install_apk"
       android:padding="13dp"
       android:src="@drawable/ic_install"
+      android:tint="@color/onBackground" />
+
+    <ImageView
+      android:id="@+id/button_edit_settings"
+      android:layout_width="48dp"
+      android:layout_height="48dp"
+      android:background="@drawable/button_click"
+      android:contentDescription="@string/cast_edit_settings"
+      android:padding="13dp"
+      android:src="@drawable/editor"
       android:tint="@color/onBackground" />
   </LinearLayout>
 

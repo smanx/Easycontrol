@@ -78,6 +78,12 @@ public class CastActivity extends Activity {
     binding.castDeviceName.setText(deviceName);
 
     binding.backButton.setOnClickListener(v -> finish());
+    // 右上角“修改设置”：与设备列表长按“修改”一致，打开设备详情配置页
+    binding.buttonEditSettings.setOnClickListener(v -> {
+      android.content.Intent intent = new android.content.Intent(this, top.saymzx.easycontrol.app.DeviceDetailActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      startActivity(intent);
+    });
     binding.buttonInstallApk.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
       .setTitle(R.string.device_install_apk)
       .setItems(new String[]{getString(R.string.install_from_file), getString(R.string.install_from_local_app)}, (d, which) -> {

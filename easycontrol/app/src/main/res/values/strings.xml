@@ -17,6 +17,7 @@
   <string name="cast_config">配置</string>
   <string name="cast_reset_config">恢复默认配置</string>
   <string name="cast_save_config">保存</string>
+  <string name="cast_edit_settings">修改设置</string>
   <string name="cast_cfg_mark">独立配置</string>
   <string name="cast_dev_cfg_mark">设备配置</string>
   <string name="app_name_dev">轻控•远程控制Beta</string>

@@ -53,6 +53,9 @@ public class ScrcpyStream {
 
   public boolean isClosed = false;
   public final String startAppPackage;
+  // 连接前被控端物理屏是否处于点亮状态（mWakefulness=Awake）。
+  // 用于“连接时关闭背光”：本来已熄屏且要求息屏时，不再预唤醒/不再点亮，并避免服务端 cleanUp 反向点亮。
+  public final boolean initialScreenOn;
   // 镜像模式：捕获的是被控端真实主屏(ScreenCapture)，不支持 TYPE_RESIZE_DISPLAY 运行时改分辨率。
   // server 的 resizeDisplay() 会把 ScreenCapture 强转成 NewDisplayCapture，镜像模式下强转失败直接崩溃。
   private final boolean isMirror;
@@ -160,12 +163,26 @@ public class ScrcpyStream {
     int directIndex = scid % DIRECT_PORT_SPAN;
     if (directIndex < 0) directIndex += DIRECT_PORT_SPAN;
     int directPort = useDirect ? DIRECT_PORT_BASE + directIndex : 0;
-    // 连接前主动唤醒被控端物理屏（仅当配置开启唤醒）：
-    // - 镜像模式：若熄灭则先点亮，避免 scrcpy 先创建的虚拟显示在随后亮屏时不出帧/一直黑屏。
-    // - 虚拟屏模式（单应用/空扩展屏）：后续不再发送 SET_DISPLAY_POWER，统一在这里用
-    //   KEYCODE_WAKEUP 通过 PowerManager 正规唤醒（不会把物理屏置为“背光亮但屏幕黑”的异常状态）。
-    // 唤醒是幂等的，已亮屏时不会再触发关屏。
-    if (device.wakeOnConnect) {
+    // 连接前查询被控端当前是否真的亮屏：
+    // 仅凭 mWakefulness=Awake 不够（scrcpy 关背光后可能是 Awake + SurfaceFlinger powerMode=Off），
+    // 同时读取主屏 powerMode；部分机型没有该行时回退到 Wakefulness 判断。
+    boolean screenOnBefore = true;
+    try {
+      String state = adb.runAdbCmd(
+        "dumpsys power | grep -m1 mWakefulness=; dumpsys SurfaceFlinger | grep -A4 'internal, primary' | grep powerMode");
+      if (state != null) {
+        boolean awake = state.contains("mWakefulness=Awake");
+        screenOnBefore = state.contains("powerMode=") ? (awake && state.contains("powerMode=On")) : awake;
+      }
+    } catch (Exception ignored) {
+    }
+    initialScreenOn = screenOnBefore;
+    boolean targetOff = device.lightOffOnConnect;
+    boolean alreadyOffKeepOff = targetOff && !initialScreenOn;
+    // 连接前预唤醒：
+    // - 正常“连接时自动唤醒”：用 KEYCODE_WAKEUP 正规唤醒（镜像/虚拟屏都一样）。
+    // - 设置“连接时关闭背光”且屏幕本来已熄灭：绝不预唤醒，保持熄灭。
+    if (device.wakeOnConnect && !alreadyOffKeepOff) {
       try {
         adb.runAdbCmd("input keyevent KEYCODE_WAKEUP");
         Thread.sleep(300);
@@ -214,7 +231,11 @@ public class ScrcpyStream {
         // power_on 让 server 启动时注入 POWER 键(toggle)。镜像模式主屏常 Dozing, toggle 可唤醒;
         // 虚拟屏模式(空扩展屏/单应用)下若被控端已 Awake(如刚 wakeup), toggle 反而熄灭主屏并触发系统
         // Dozing、虚拟屏被关、投屏白屏。虚拟屏改由 ClientPlayer 发 SET_DISPLAY_POWER(true) 确定性点亮。
-        .append("power_on=").append(device.wakeOnConnect && isMirror).append(" ")
+        // power_on：仅镜像且需要唤醒时注入电源键；设置“连接时关闭背光”时不再让服务端自行唤醒
+        .append("power_on=").append(device.wakeOnConnect && isMirror && !targetOff).append(" ")
+        // 镜像 + 连接时关闭背光 + 连接前已熄屏：服务端先唤醒 PowerManager 保证镜像实时出帧，
+        // 再把物理屏 powerMode 关掉（不经过正常亮屏等待），避免“先点亮再熄屏”的明显闪烁
+        .append("screen_off_on_start=").append(isMirror && targetOff && !initialScreenOn).append(" ")
        // 官方 keep-active：server 内部每 4 秒调用 PowerManager.userActivity() 刷新唤醒计时器，
        // 保持被控端 Awake 使注入的触摸不被丢弃（部分 ROM 如 ColorOS 会在约 9 秒就自动休眠，
        // 导致"投屏静置后触控失效但返回键可用"）。该方案不改系统设置、不点亮屏幕面板，
