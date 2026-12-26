@@ -138,9 +138,9 @@ public class SmallView extends ViewOutlineProvider {
       smallView.buttonSwitch.setVisibility(View.GONE);
       smallView.textureViewLayout.setPadding(0, PublicTools.dp2px(25f), 0, 0);
     }
-    // "切换应用到单应用投屏"按钮：镜像/空扩展屏显示，单应用投屏隐藏
+    // "切换应用到单应用投屏"按钮仅镜像投屏显示；单应用/空扩展屏统一走菜单末尾的快速切换应用
     smallView.buttonApp.setVisibility(
-      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
     // 自定义分辨率(2:1)；自定义分辨率/PPI 只对扩展屏/单应用生效，镜像投屏忽略该配置
     boolean customResolutionApplies = device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
       && device.customResolutionOnConnect;
@@ -300,40 +300,17 @@ public class SmallView extends ViewOutlineProvider {
       showSwitchAppDialog();
       changeBarView();
     });
-    // 切应用入口仅单应用投屏时显示
+    // 快速切换应用入口：单应用与空扩展屏统一显示在菜单末尾，镜像投屏不显示
     smallView.buttonMenuApp.setVisibility(
-      Client.getCastMode(device.uuid) == top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
   }
 
-  // 快速切换应用：收藏 + 最近运行，选中后无缝切换（数据流不断）
+  // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）
   private void showSwitchAppDialog() {
-    java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
-    // 收藏/最近数据按真实设备 uuid 存储；device.uuid 是多实例随机 uuid，须用 originUuid
-    String originUuid = device.getOriginUuid();
-    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(originUuid)) apps.put(pkg, pkg);
-    for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r : top.saymzx.easycontrol.app.helper.AppStore.getRecents(originUuid))
-      apps.put(r.pkg, r.name == null || r.name.isEmpty() ? r.pkg : r.name);
-    if (apps.isEmpty()) {
-      Toast.makeText(AppData.applicationContext, R.string.no_quick_app, Toast.LENGTH_SHORT).show();
-      return;
-    }
-    String[] names = apps.values().toArray(new String[0]);
-    String[] pkgs = apps.keySet().toArray(new String[0]);
-    android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(AppData.mainActivity)
-      .setTitle(R.string.switch_app_title)
-      .setItems(names, (d, which) -> {
-        Client.switchApp(device.uuid, pkgs[which]); // 切换当前实例，用实例 uuid
-        top.saymzx.easycontrol.app.helper.AppStore.addRecent(originUuid, pkgs[which], names[which]);
-      })
-      .setNegativeButton(android.R.string.cancel, null)
-      .create();
-    // 投屏悬浮窗是 TYPE_APPLICATION_OVERLAY，普通 Dialog 会被它盖住；
-    // 这里把弹框也设为同类型（后显示的层级更高），确保浮在投屏画面之上。
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-    else
-      dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_PHONE);
-    dialog.show();
+    QuickSwitchAppDialog.show(AppData.mainActivity, device, true, (pkg, name) -> {
+      Client.switchApp(device.uuid, pkg); // 切换当前实例，用实例 uuid
+      top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.getOriginUuid(), pkg, name);
+    });
   }
 
   // 导航栏隐藏

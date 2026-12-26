@@ -333,9 +333,9 @@ public class FullActivity extends Activity implements SensorEventListener {
       activityFullBinding.buttonHome.setVisibility(View.GONE);
       activityFullBinding.buttonSwitch.setVisibility(View.GONE);
     }
-    // "切换应用到单应用投屏"按钮：镜像/空扩展屏显示，单应用投屏隐藏
+    // "切换应用到单应用投屏"按钮仅镜像投屏显示；单应用/空扩展屏统一走菜单末尾的快速切换应用
     activityFullBinding.buttonApp.setVisibility(
-      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
     // 按键监听
     setButtonListener();
     restoreMorePos(); // 恢复悬浮按钮上次位置
@@ -531,35 +531,17 @@ public class FullActivity extends Activity implements SensorEventListener {
       showSwitchAppDialog();
       hideMenu();
     });
-    // 切应用入口仅单应用投屏时显示
+    // 快速切换应用入口：单应用与空扩展屏统一显示在菜单末尾，镜像投屏不显示
     activityFullBinding.buttonMenuApp.setVisibility(
-      Client.getCastMode(device.uuid) == top.saymzx.easycontrol.app.entity.CastMode.APP ? View.VISIBLE : View.GONE);
+      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
   }
 
-  // 快速切换应用：收藏 + 最近运行（本地即时数据），选中后无缝切换（数据流不断）
+  // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）
   private void showSwitchAppDialog() {
-    java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
-    // 收藏/最近数据按真实设备 uuid 存储；device.uuid 是多实例随机 uuid，须用 originUuid
-    String originUuid = device.getOriginUuid();
-    for (String pkg : top.saymzx.easycontrol.app.helper.AppStore.getFavorites(originUuid))
-      apps.put(pkg, pkg);
-    for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r :
-      top.saymzx.easycontrol.app.helper.AppStore.getRecents(originUuid))
-      apps.put(r.pkg, r.name == null || r.name.isEmpty() ? r.pkg : r.name);
-    if (apps.isEmpty()) {
-      Toast.makeText(this, R.string.no_quick_app, Toast.LENGTH_SHORT).show();
-      return;
-    }
-    String[] names = apps.values().toArray(new String[0]);
-    String[] pkgs = apps.keySet().toArray(new String[0]);
-    new android.app.AlertDialog.Builder(this)
-      .setTitle(R.string.switch_app_title)
-      .setItems(names, (d, which) -> {
-        Client.switchApp(device.uuid, pkgs[which]); // 切换当前实例，用实例 uuid
-        top.saymzx.easycontrol.app.helper.AppStore.addRecent(originUuid, pkgs[which], names[which]);
-      })
-      .setNegativeButton(android.R.string.cancel, null)
-      .show();
+    QuickSwitchAppDialog.show(this, device, false, (pkg, name) -> {
+      Client.switchApp(device.uuid, pkg); // 切换当前实例，用实例 uuid
+      top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.getOriginUuid(), pkg, name);
+    });
   }
 
   // 导航栏显隐：悬浮按钮与导航条互斥——导航条显示时隐藏悬浮按钮，隐藏导航条时才出现
