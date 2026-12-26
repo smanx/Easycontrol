@@ -95,6 +95,26 @@
     android:tint="@color/onBlackBacnground"
     tools:ignore="ContentDescription" />
 
+  <!-- 悬浮按钮靠近屏幕边缘时缩成的贴边小按钮：点击展开悬浮按钮并打开控制条 -->
+  <FrameLayout
+    android:id="@+id/button_more_edge"
+    android:layout_width="16dp"
+    android:layout_height="44dp"
+    android:layout_gravity="top|start"
+    android:background="@drawable/background_cron"
+    android:backgroundTint="@color/button"
+    android:elevation="6dp"
+    android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/button_more_edge_handle"
+      android:layout_width="3dp"
+      android:layout_height="13dp"
+      android:layout_gravity="center"
+      android:src="@drawable/floating_more_edge_dots"
+      android:tint="@color/onButton" />
+  </FrameLayout>
+
   <!-- 导航条显示时用的固定三点按钮（横屏原位置，展开控制条入口） -->
   <ImageView
     android:id="@+id/button_more_fixed"

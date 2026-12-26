@@ -20,3 +20,8 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 -keep class top.saymzx.easycontrol.*
+
+# 保留 Parcelable 实现类及 CREATOR，避免 R8 混淆/裁剪后系统恢复界面状态时报 BadParcelableException
+-keep class * implements android.os.Parcelable {
+  public static final android.os.Parcelable$Creator *;
+}
