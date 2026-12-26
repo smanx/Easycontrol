@@ -21,6 +21,13 @@ import top.saymzx.easycontrol.app.entity.Device;
  */
 public final class AppStore {
   private static final String PREF = "app_store";
+  // 列表数据版本号：供 CastActivity 在 onResume 时判断是否需要刷新，避免每次返回都整表重建造成卡顿
+  private static final java.util.concurrent.atomic.AtomicLong favVersion = new java.util.concurrent.atomic.AtomicLong();
+  private static final java.util.concurrent.atomic.AtomicLong configVersion = new java.util.concurrent.atomic.AtomicLong();
+  private static final java.util.concurrent.atomic.AtomicLong recentVersion = new java.util.concurrent.atomic.AtomicLong();
+  public static long getFavVersion() { return favVersion.get(); }
+  public static long getConfigVersion() { return configVersion.get(); }
+  public static long getRecentVersion() { return recentVersion.get(); }
   private static SharedPreferences sp() {
     return AppData.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE);
   }
@@ -41,6 +48,7 @@ public final class AppStore {
     JSONArray arr = new JSONArray();
     for (String p : pkgs) arr.put(p);
     sp().edit().putString("fav_" + uuid, arr.toString()).apply();
+    favVersion.incrementAndGet();
   }
 
   public static void toggleFavorite(String uuid, String pkg) {
@@ -87,6 +95,7 @@ public final class AppStore {
       arr.put(o);
     }
     sp().edit().putString("recent_" + uuid, arr.toString()).apply();
+    recentVersion.incrementAndGet();
   }
 
   // ===== APP 独立配置（完整 Device 配置）=====
@@ -101,6 +110,7 @@ public final class AppStore {
   public static void saveConfig(String uuid, String pkg, Device device) {
     try {
       sp().edit().putString(cfgKey(uuid, pkg), DbHelper.deviceToJson(device).toString()).apply();
+      configVersion.incrementAndGet();
     } catch (Exception ignored) {
     }
   }
@@ -121,6 +131,7 @@ public final class AppStore {
     target.maxFps = cfg.maxFps;
     target.maxVideoBit = cfg.maxVideoBit;
     target.maxSize = cfg.maxSize;
+    target.streamMaxWidth = cfg.streamMaxWidth;
     target.useH265 = cfg.useH265;
     target.ppi = cfg.ppi;
     target.customResolutionOnConnect = cfg.customResolutionOnConnect;
@@ -156,6 +167,7 @@ public final class AppStore {
 
   public static void removeConfig(String uuid, String pkg) {
     sp().edit().remove(cfgKey(uuid, pkg)).apply();
+    configVersion.incrementAndGet();
   }
 
   private AppStore() {}

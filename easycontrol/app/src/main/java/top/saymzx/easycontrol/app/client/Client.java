@@ -104,7 +104,11 @@ public class Client {
         // 连接时唤醒：关背光（turnScreenOff）已由 ScrcpyPlayer 在视频流就绪后用 scrcpy 原生
         // SET_DISPLAY_POWER 处理并靠 cleanup 恢复；这里只在不需要关屏时执行唤醒，
         // 避免“先亮屏再黑屏”。
-        if (!isTempDevice && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
+        // 连接时唤醒：镜像模式由 ScrcpyStream 启动前 KEYCODE_WAKEUP + server power_on 后，这里的
+        // buttonWake(SET_DISPLAY_POWER true) 用于补齐唤醒；虚拟屏模式物理屏已在 ScrcpyStream 用
+        // KEYCODE_WAKEUP 正规唤醒，不能再发 SET_DISPLAY_POWER，否则会把物理主屏强制点亮成异常背光态。
+        if (!isTempDevice && device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR
+            && device.wakeOnConnect && !device.lightOffOnConnect) clientController.handleAction("buttonWake", null, 0);
         // 连接后 ADB 电源操作（非工具，独立 ADB 连接，带延迟）：亮屏/熄屏/锁屏/解锁
         runPowerActions(device, true);
       }
@@ -225,7 +229,16 @@ public class Client {
           }
         }
         int targetLong = Math.max(targetW, targetH);
-        if (decoderMax > 0 && targetLong > decoderMax) {
+        // 码流最大宽度/最大大小可能进一步压低实际编码码流分辨率（与 ScrcpyStream 的 max_size 计算保持一致）
+        int streamCap = device.maxSize;
+        if (!isMirror && hasCustomResolution && streamCap != 0) {
+          streamCap = Math.max(streamCap, Math.max(device.customResolutionWidth, device.customResolutionHeight));
+        }
+        if (device.streamMaxWidth > 0 && !(device.dragResize && !isMirror)) {
+          streamCap = streamCap > 0 ? Math.min(streamCap, device.streamMaxWidth) : device.streamMaxWidth;
+        }
+        int streamLong = streamCap > 0 ? Math.min(streamCap, targetLong) : targetLong;
+        if (decoderMax > 0 && streamLong > decoderMax) {
           // 超过本机解码能力：直接使用当前设备支持的最大边长，按原屏幕比例等比降低
           int[] reduced = scaleResolution(targetW, targetH, decoderMax);
           effectiveMaxSize = Math.max(reduced[0], reduced[1]);
@@ -309,6 +322,7 @@ public class Client {
         && cur.customResolutionWidth == target.customResolutionWidth
         && cur.customResolutionHeight == target.customResolutionHeight
         && cur.maxSize == target.maxSize
+        && cur.streamMaxWidth == target.streamMaxWidth
         && cur.ppi == target.ppi
         && cur.maxFps == target.maxFps
         && cur.maxVideoBit == target.maxVideoBit
@@ -373,7 +387,8 @@ public class Client {
       Client client = allClient.get(uuid);
       if (client == null) return;
       if (action.equals("close")) {
-        client.close(byteBuffer);
+        // 关闭包含解码器/Socket 释放等耗时操作，放到后台线程执行，避免阻塞 UI 线程卡顿
+        new Thread(() -> client.close(byteBuffer), "easycontrol-close").start();
       } else {
         if (client.clientController == null) return;
         client.clientController.handleAction(action, byteBuffer, delay);
@@ -432,9 +447,9 @@ public class Client {
     notifyDeviceListUpdated();
     // 断开后 ADB 电源操作：用独立 ADB 连接执行，不走即将关闭的 scrcpy control 通道。
     runPowerActions(device, false);
-    // 关闭组件
-    if (clientPlayer != null) clientPlayer.close();
+    // 关闭组件：先通知控制器移除界面（hide 通过 uiHandler 异步执行），再在后台释放解码器/流
     if (clientController != null) clientController.close();
+    if (clientPlayer != null) clientPlayer.close();
     if (clientStream != null) clientStream.close();
     // 如果设置了自动重连
     if (byteBuffer != null) {

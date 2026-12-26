@@ -19,7 +19,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 33：分辨率开关移除，宽高均填写才自动生效；旧版未启用自定义分辨率的设备清空宽高
   // 升到 32：新增分辨率预检已决策标记 resolutionChecked（下次投屏跳过预检弹窗）
   // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
-  private static final int version = 35;
+  // 升到 36：新增码流最大宽度 streamMaxWidth（独立限制视频码流分辨率长边）
+  private static final int version = 36;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -41,6 +42,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("listenClip integer,");
     stringBuilder.append("isAudio integer,");
     stringBuilder.append("maxSize integer,");
+    stringBuilder.append("streamMaxWidth integer,");
     stringBuilder.append("maxFps integer,");
     stringBuilder.append("maxVideoBit integer,");
     stringBuilder.append("useH265 integer,");
@@ -202,6 +204,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("listenClip", device.listenClip ? 1 : 0);
     values.put("isAudio", device.isAudio ? 1 : 0);
     values.put("maxSize", device.maxSize);
+    values.put("streamMaxWidth", device.streamMaxWidth);
     values.put("maxFps", device.maxFps);
     values.put("maxVideoBit", device.maxVideoBit);
     values.put("useH265", device.useH265 ? 1 : 0);
@@ -284,6 +287,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "maxSize": {
           device.maxSize = cursor.getInt(i);
+          break;
+        }
+        case "streamMaxWidth": {
+          device.streamMaxWidth = cursor.getInt(i);
           break;
         }
         case "maxFps": {
@@ -468,6 +475,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("listenClip", d.listenClip);
     o.put("isAudio", d.isAudio);
     o.put("maxSize", d.maxSize);
+    o.put("streamMaxWidth", d.streamMaxWidth);
     o.put("maxFps", d.maxFps);
     o.put("maxVideoBit", d.maxVideoBit);
     o.put("useH265", d.useH265);
@@ -525,6 +533,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.listenClip = o.optBoolean("listenClip", true);
     d.isAudio = o.optBoolean("isAudio", false);
     d.maxSize = o.optInt("maxSize", 0);
+    d.streamMaxWidth = o.optInt("streamMaxWidth", 0);
     d.maxFps = o.optInt("maxFps", 60);
     d.maxVideoBit = o.optInt("maxVideoBit", 10);
     d.useH265 = o.optBoolean("useH265", false);

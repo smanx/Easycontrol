@@ -380,8 +380,9 @@ public class ScrcpyPlayer {
         double inFps = elapsed > 0 ? inFrames * 1000.0 / elapsed : 0;
         double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
         android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
-          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d",
-          inFps, outFps, lastMbps, VideoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1));
+          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s",
+          inFps, outFps, lastMbps, VideoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
+          VideoStats.takeQueueLatencyStats()));
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
           ClientController cc = Client.getClientController(uuid);

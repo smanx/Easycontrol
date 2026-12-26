@@ -86,6 +86,11 @@ public class ScrcpyVideoDecoder {
     @Override
     public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
       synchronized (lock) {
+        if (codec == decodec) {
+          // 输入 PTS 已设为送入解码器时的本机时间，出队时即可得到解码排队+解码耗时
+          long latUs = System.nanoTime() / 1000L - info.presentationTimeUs;
+          if (latUs >= 0) VideoStats.addQueueLatency(latUs);
+        }
         // 解码耗时：用 pts 取回入队时刻，算送入到解码完成的时间（仅 HUD 开启时记录）
         if (trackDecodeTime && !decodeStartTime.isEmpty()) {
           Long start = decodeStartTime.remove(info.presentationTimeUs);
@@ -413,7 +418,7 @@ public class ScrcpyVideoDecoder {
           continue;
         }
         int size = data.remaining();
-        long queuePtsUs = normalizePtsUs(ptsUs);
+        long queuePtsUs = System.nanoTime() / 1000L;
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);

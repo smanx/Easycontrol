@@ -5,6 +5,7 @@ import static android.content.ClipDescription.MIMETYPE_TEXT_PLAIN;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.Intent;
+import android.graphics.SurfaceTexture;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -14,8 +15,7 @@ import android.util.Pair;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.Surface;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -41,14 +41,16 @@ import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
-public class ClientController implements SurfaceHolder.Callback {
+public class ClientController implements TextureView.SurfaceTextureListener {
   private final Device device;
   // 导航条显示状态：全屏/小窗切换时共享同一份运行时状态，避免被连接配置重置
   private boolean navBarShown = true;
   private final ClientStream clientStream;
   private final MyInterface.MyFunction handle;
-  // 视频渲染使用 SurfaceView 直出 SurfaceFlinger，避免 TextureView 经 HWUI 合成的额外延迟
-  private final SurfaceView surfaceView = new SurfaceView(AppData.applicationContext);
+  // 视频渲染使用 TextureView（与 1.5.7 一致）：Huawei EMUI/Android 9 上 SurfaceView 的
+  // BufferQueue/HWC 呈现延迟比 TextureView 高约 50~60ms，改用 TextureView 可显著降低画面延迟。
+  private final TextureView surfaceView = new TextureView(AppData.applicationContext);
+  private SurfaceTexture surfaceTexture;
   private Surface currentSurface;
   private volatile ClientPlayer clientPlayer;
   private volatile boolean playerStarting = false;
@@ -112,7 +114,7 @@ public class ClientController implements SurfaceHolder.Callback {
     touchHandler = new Handler(touchThread.getLooper());
     clipboardThread.start();
     clipboardHandler = new Handler(clipboardThread.getLooper());
-    surfaceView.getHolder().addCallback(this);
+    surfaceView.setSurfaceTextureListener(this);
     setTouchListener();
     // 启动子服务
     mainHandler.post(this::otherService);
@@ -247,7 +249,7 @@ public class ClientController implements SurfaceHolder.Callback {
     this.fullView = fullView;
   }
 
-  public SurfaceView getTextureView() {
+  public TextureView getTextureView() {
     return surfaceView;
   }
 
@@ -281,8 +283,10 @@ public class ClientController implements SurfaceHolder.Callback {
   public void setScrcpyVideoSize(int width, int height) {
     if (width <= 0 || height <= 0) return;
     this.videoSize = new Pair<>(width, height);
-    this.surfaceSize = new Pair<>(width, height);
-    this.maxSize = new Pair<>(width, height);
+    // 只在容器尚未提供可用尺寸时兜底；不能用视频原始尺寸覆盖 FullActivity/SmallView 传入的容器尺寸，
+    // 否则全屏/小窗会按视频原生分辨率显示（画面缩在中间，无法铺满）。
+    if (this.surfaceSize == null) this.surfaceSize = new Pair<>(width, height);
+    if (this.maxSize == null) this.maxSize = new Pair<>(width, height);
     updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
   }
@@ -398,6 +402,22 @@ public class ClientController implements SurfaceHolder.Callback {
     touchThread.quitSafely();
     mainThread.quitSafely();
     if (perfHudRef != null) perfHudRef.clear();
+    // Surface/SurfaceTexture 释放统一放到主线程并排在 hide() 移除视图之后执行，
+    // 避免关闭时在 UI 线程同步释放导致卡顿（close 可能由后台线程调用）。
+    final Surface releaseSurface = currentSurface;
+    final android.graphics.SurfaceTexture releaseTexture = surfaceTexture;
+    currentSurface = null;
+    surfaceTexture = null;
+    if (releaseSurface != null || releaseTexture != null) {
+      AppData.uiHandler.post(() -> {
+        if (releaseSurface != null) {
+          try { releaseSurface.release(); } catch (Exception ignored) {}
+        }
+        if (releaseTexture != null) {
+          try { releaseTexture.release(); } catch (Exception ignored) {}
+        }
+      });
+    }
   }
 
   private static final int minLength = PublicTools.dp2px(200f);
@@ -610,27 +630,34 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   @Override
-  public void surfaceCreated(@NonNull SurfaceHolder holder) {
+  public void onSurfaceTextureAvailable(@NonNull SurfaceTexture st, int width, int height) {
     if (closed) return;
-    currentSurface = holder.getSurface();
-    ensurePlayerInit();
-  }
-
-  @Override
-  public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
-    if (closed) return;
-    Surface s = holder.getSurface();
-    if (s != null && s.isValid()) {
-      currentSurface = s;
-      if (clientPlayer != null) clientPlayer.updateSurface(s);
+    if (surfaceTexture == null) {
+      surfaceTexture = st;
+      currentSurface = new Surface(st);
+      ensurePlayerInit();
+    } else if (st != surfaceTexture) {
+      // 小窗/全屏切换时 TextureView 会重建 SurfaceTexture：复用旧 SurfaceTexture，
+      // 避免重建解码器导致切换闪动/重新等关键帧。
+      surfaceView.setSurfaceTexture(surfaceTexture);
+    } else {
+      if (currentSurface == null || !currentSurface.isValid()) currentSurface = new Surface(st);
+      ensurePlayerInit();
     }
   }
 
   @Override
-  public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-    currentSurface = null;
-    ClientPlayer cp = clientPlayer;
-    if (cp != null) cp.onSurfaceDestroyed();
+  public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture st, int width, int height) {
+  }
+
+  @Override
+  public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture st) {
+    // 保留 SurfaceTexture，返回 false 由 ClientController 在 close 时统一释放
+    return false;
+  }
+
+  @Override
+  public void onSurfaceTextureUpdated(@NonNull SurfaceTexture st) {
   }
 
   // 远端性能采集循环：每 3 秒检查一次，仅当 HUD 开启且勾选了对应项时才执行 shell

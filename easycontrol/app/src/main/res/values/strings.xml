@@ -185,6 +185,9 @@
   <string name="device_max_size">最大大小</string>
   <string name="device_max_size_detail">设置画面的最大大小；跟随分辨率表示清晰度与分辨率一致，不缩放</string>
   <string name="device_max_size_follow">跟随分辨率</string>
+  <string name="device_stream_max_width">码流最大宽度</string>
+  <string name="device_stream_max_width_detail">单独限制视频码流分辨率（长边不超过该值），与目标渲染分辨率独立；不限制表示跟随目标分辨率</string>
+  <string name="device_stream_max_width_none">不限制</string>
   <string name="device_max_fps">最大帧率</string>
   <string name="device_max_fps_detail">最大帧率限制，值越低画面越卡顿</string>
   <string name="device_max_video_bit">最大码率</string>

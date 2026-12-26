@@ -28,14 +28,14 @@ public class ClientPlayer {
     try {
       // 注入视频尺寸：驱动触摸坐标换算与画面缩放（scrcpy 方案无 updateVideoSize 消息）
       controller.setScrcpyVideoSize(clientStream.getScrcpyStream().videoWidth, clientStream.getScrcpyStream().videoHeight);
-      // 虚拟屏(new_display，单应用/空扩展屏)创建后初始 state=OFF，server 在点亮前不推送任何视频帧；
-      // 且单应用的 START_APP 必须在 ScrcpyPlayer 构造的 readFrame 之前发出，否则构造卡在等第一帧、
-      // START_APP 永远发不出去，虚拟屏就是「空的扩展屏」。故在 new ScrcpyPlayer 之前用 stream 同步直发：
-      // 先点亮虚拟屏，再启动指定应用（此时 control socket 已建立）。
+      // 虚拟屏(new_display，单应用/空扩展屏)：START_APP 必须在 ScrcpyPlayer 构造的 readFrame 之前发出，
+      // 否则构造卡在等第一帧、START_APP 永远发不出去，虚拟屏就是「空的扩展屏」。
+      // 注意：虚拟屏模式绝不能发 SET_DISPLAY_POWER(true)，scrcpy 该指令在 Android10+ 会把
+      // 物理主屏 SurfaceControl powerMode 强制置为 On（绕过 PowerManager），熄屏时会出现
+      // “有背光但黑屏”的异常状态且断开后不恢复；物理屏唤醒由 ScrcpyStream 用 KEYCODE_WAKEUP 正规完成。
       top.saymzx.easycontrol.app.scrcpy.ScrcpyStream stream = clientStream.getScrcpyStream();
       boolean isMirror = controller.getDevice().castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
       if (!isMirror) {
-        stream.writeControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.setDisplayPower(true));
         String pkg = stream.startAppPackage;
         if (pkg != null && !pkg.isEmpty()) {
           stream.writeControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(pkg));

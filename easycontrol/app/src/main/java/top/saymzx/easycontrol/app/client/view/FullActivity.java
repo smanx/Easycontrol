@@ -40,25 +40,187 @@ public class FullActivity extends Activity implements SensorEventListener {
   private boolean light = true;
   private PerfHud perfHud;
 
-  // 悬浮控制按钮：半透明可拖动，单击展开控制条（原三点按钮的长按事件）
+  // 悬浮控制按钮：中间时半透明可拖动、单击展开控制条；靠近屏幕边缘时吸附边缘并缩成小按钮
   private boolean navBarShown = true;
   private boolean moreMoved = false;
   private float moreDownX, moreDownY;         // 按下时的屏幕坐标（rawX/rawY）
   private int moreBaseLeft, moreBaseTop;       // 按下时按钮的 margin
   private int touchSlop;
+  private static final int EDGE_NONE = 0;
+  private static final int EDGE_LEFT = 1;
+  private static final int EDGE_RIGHT = 2;
+  private static final int EDGE_TOP = 3;
+  private static final int EDGE_BOTTOM = 4;
+  private static final float MORE_BTN_SIZE_DP = 44f;
+  private static final float MORE_EDGE_THICK_DP = 16f;
+  private static final float MORE_EDGE_LENGTH_DP = 44f;
+  private static final float MORE_EDGE_SNAP_DP = 16f;
+  private static final float MORE_EDGE_GAP_DP = 8f;
+  private boolean moreCollapsed = false;
+  private int moreCollapsedSide = EDGE_NONE;
 
-  // 悬浮按钮空闲自动淡化：几秒不操作变透明，点击/拖动时恢复
+  // 悬浮按钮空闲处理：在中间时淡化，靠近边缘时缩小吸附到边缘
   private static final long MORE_FADE_DELAY = 3000L;
   private static final float MORE_FADE_ALPHA = 0.3f;
-  private final Runnable fadeMoreRunnable = () ->
-    activityFullBinding.buttonMore.animate().alpha(MORE_FADE_ALPHA).setDuration(400).start();
+  private final Runnable fadeMoreRunnable = this::onMoreIdle;
+
+  private static int clampInt(int value, int min, int max) {
+    if (max < min) return min;
+    return Math.max(min, Math.min(value, max));
+  }
+
+  private int[] getFullScreenSize() {
+    android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+    getWindowManager().getDefaultDisplay().getMetrics(dm);
+    return new int[]{dm.widthPixels, dm.heightPixels};
+  }
+
+  // 当前普通悬浮按钮距屏幕边缘是否在吸附阈值内，返回最近边缘
+  private int nearestEdgeSide() {
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    int[] screen = getFullScreenSize();
+    int size = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+    int left = lp.leftMargin;
+    int top = lp.topMargin;
+    int right = screen[0] - (left + size);
+    int bottom = screen[1] - (top + size);
+    int min = Math.min(Math.min(left, right), Math.min(top, bottom));
+    if (min > PublicTools.dp2px(MORE_EDGE_SNAP_DP)) return EDGE_NONE;
+    if (min == left) return EDGE_LEFT;
+    if (min == right) return EDGE_RIGHT;
+    if (min == top) return EDGE_TOP;
+    return EDGE_BOTTOM;
+  }
+
+  // 悬浮按钮空闲：中间 → 淡化；靠近边缘 → 吸附并缩成小按钮
+  private void onMoreIdle() {
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE || moreCollapsed) return;
+    int side = nearestEdgeSide();
+    if (side != EDGE_NONE) {
+      collapseMoreToEdge(side);
+    } else {
+      activityFullBinding.buttonMore.animate().alpha(MORE_FADE_ALPHA).setDuration(400).start();
+    }
+  }
 
   // 恢复悬浮按钮不透明并重新计时；菜单展开时不淡化
   private void wakeMore() {
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
-    if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
+    if (!moreCollapsed) activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+    if (activityFullBinding.barView.getVisibility() != View.VISIBLE && !moreCollapsed)
       AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+  }
+
+  // 根据导航条显隐与贴边缩小状态刷新悬浮按钮形态
+  private void refreshFloatingMoreVisibility() {
+    if (navBarShown) {
+      activityFullBinding.buttonMoreFixed.setVisibility(View.VISIBLE);
+      activityFullBinding.buttonMore.setVisibility(View.GONE);
+      activityFullBinding.buttonMoreEdge.setVisibility(View.GONE);
+    } else {
+      activityFullBinding.buttonMoreFixed.setVisibility(View.GONE);
+      activityFullBinding.buttonMore.setVisibility(moreCollapsed ? View.GONE : View.VISIBLE);
+      activityFullBinding.buttonMoreEdge.setVisibility(moreCollapsed ? View.VISIBLE : View.GONE);
+    }
+  }
+
+  // 吸附到边缘并缩小为贴边小按钮
+  private void collapseMoreToEdge(int side) {
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE)
+      activityFullBinding.barView.setVisibility(View.GONE);
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    int[] screen = getFullScreenSize();
+    int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+    int gap = PublicTools.dp2px(MORE_EDGE_GAP_DP);
+    int thick = PublicTools.dp2px(MORE_EDGE_THICK_DP);
+    int len = PublicTools.dp2px(MORE_EDGE_LENGTH_DP);
+    int centerX = lp.leftMargin + btn / 2;
+    int centerY = lp.topMargin + btn / 2;
+    int maxLeft = Math.max(gap, screen[0] - btn - gap);
+    int maxTop = Math.max(gap, screen[1] - btn - gap);
+    int snappedLeft = lp.leftMargin;
+    int snappedTop = lp.topMargin;
+    switch (side) {
+      case EDGE_LEFT:
+        snappedLeft = gap;
+        snappedTop = clampInt(centerY - btn / 2, gap, maxTop);
+        break;
+      case EDGE_RIGHT:
+        snappedLeft = maxLeft;
+        snappedTop = clampInt(centerY - btn / 2, gap, maxTop);
+        break;
+      case EDGE_TOP:
+        snappedTop = gap;
+        snappedLeft = clampInt(centerX - btn / 2, gap, maxLeft);
+        break;
+      case EDGE_BOTTOM:
+        snappedTop = maxTop;
+        snappedLeft = clampInt(centerX - btn / 2, gap, maxLeft);
+        break;
+    }
+    // 记录贴边后的普通按钮位置，展开时回到这里
+    lp.leftMargin = snappedLeft;
+    lp.topMargin = snappedTop;
+    activityFullBinding.buttonMore.setLayoutParams(lp);
+    saveMorePos();
+    // 小按钮位置：吸附在屏幕边缘，沿边中心与普通按钮中心一致
+    boolean horizontal = side == EDGE_TOP || side == EDGE_BOTTOM;
+    android.view.ViewGroup.MarginLayoutParams edgeLp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMoreEdge.getLayoutParams();
+    edgeLp.width = horizontal ? len : thick;
+    edgeLp.height = horizontal ? thick : len;
+    if (side == EDGE_LEFT) {
+      edgeLp.leftMargin = 0;
+      edgeLp.topMargin = clampInt(snappedTop + btn / 2 - len / 2, 0, Math.max(0, screen[1] - len));
+    } else if (side == EDGE_RIGHT) {
+      edgeLp.leftMargin = Math.max(0, screen[0] - thick);
+      edgeLp.topMargin = clampInt(snappedTop + btn / 2 - len / 2, 0, Math.max(0, screen[1] - len));
+    } else if (side == EDGE_TOP) {
+      edgeLp.leftMargin = clampInt(snappedLeft + btn / 2 - len / 2, 0, Math.max(0, screen[0] - len));
+      edgeLp.topMargin = 0;
+    } else {
+      edgeLp.leftMargin = clampInt(snappedLeft + btn / 2 - len / 2, 0, Math.max(0, screen[0] - len));
+      edgeLp.topMargin = Math.max(0, screen[1] - thick);
+    }
+    activityFullBinding.buttonMoreEdge.setLayoutParams(edgeLp);
+    // 小按钮内的指示条方向随贴边方向切换
+    android.view.ViewGroup.LayoutParams handleLp = activityFullBinding.buttonMoreEdgeHandle.getLayoutParams();
+    handleLp.width = horizontal ? PublicTools.dp2px(18f) : PublicTools.dp2px(3f);
+    handleLp.height = horizontal ? PublicTools.dp2px(3f) : PublicTools.dp2px(18f);
+    activityFullBinding.buttonMoreEdgeHandle.setLayoutParams(handleLp);
+    moreCollapsed = true;
+    moreCollapsedSide = side;
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    activityFullBinding.buttonMoreEdge.setAlpha(1f);
+    refreshFloatingMoreVisibility();
+  }
+
+  // 点击贴边小按钮：恢复普通悬浮按钮，并按需直接展开控制条
+  private void expandMoreFromEdge(boolean openMenu) {
+    if (!moreCollapsed) return;
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    int[] screen = getFullScreenSize();
+    int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+    int gap = PublicTools.dp2px(MORE_EDGE_GAP_DP);
+    lp.leftMargin = clampInt(lp.leftMargin, gap, Math.max(gap, screen[0] - btn - gap));
+    lp.topMargin = clampInt(lp.topMargin, gap, Math.max(gap, screen[1] - btn - gap));
+    activityFullBinding.buttonMore.setLayoutParams(lp);
+    moreCollapsed = false;
+    moreCollapsedSide = EDGE_NONE;
+    activityFullBinding.buttonMore.setAlpha(1f);
+    refreshFloatingMoreVisibility();
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    if (openMenu) {
+      activityFullBinding.buttonMore.post(() -> {
+        if (!moreCollapsed && activityFullBinding.barView.getVisibility() != View.VISIBLE)
+          showMenuBeside(activityFullBinding.buttonMore);
+      });
+    } else {
+      wakeMore();
+    }
   }
 
   // 菜单 toggle：同一个按钮再次点击即隐藏；菜单出现在触发按钮旁边
@@ -118,11 +280,19 @@ public class FullActivity extends Activity implements SensorEventListener {
     int defX = PublicTools.dp2px(8f), defY = PublicTools.dp2px(8f);
     int x = sp.getInt("x_" + k, defX);
     int y = sp.getInt("y_" + k, defY);
+    int[] screen = getFullScreenSize();
+    int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+    x = clampInt(x, 0, Math.max(0, screen[0] - btn));
+    y = clampInt(y, 0, Math.max(0, screen[1] - btn));
     android.view.ViewGroup.MarginLayoutParams lp =
       (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
     lp.leftMargin = x;
     lp.topMargin = y;
     activityFullBinding.buttonMore.setLayoutParams(lp);
+    // 上次位置靠近边缘时直接显示为贴边小按钮，在中间保持普通悬浮按钮
+    int side = nearestEdgeSide();
+    if (side != EDGE_NONE) collapseMoreToEdge(side);
+    else refreshFloatingMoreVisibility();
   }
 
   private void saveMorePos() {
@@ -275,7 +445,7 @@ public class FullActivity extends Activity implements SensorEventListener {
       hideMenu();
     });
     // 悬浮控制按钮（替代原固定角落的三点按钮）：
-    // 单击 → 展开控制条（原三点按钮的长按事件）；按住拖动 → 移动按钮位置
+    // 中间状态：单击 → 展开控制条；按住拖动 → 移动按钮位置；靠近边缘松手 → 吸附并缩成贴边小按钮
     activityFullBinding.buttonMore.setOnTouchListener((v, event) -> {
       android.view.ViewGroup.MarginLayoutParams lp =
         (android.view.ViewGroup.MarginLayoutParams) v.getLayoutParams();
@@ -294,28 +464,41 @@ public class FullActivity extends Activity implements SensorEventListener {
               || Math.abs(event.getRawY() - moreDownY) > touchSlop) moreMoved = true;
           if (moreMoved) {
             // 用 raw 坐标增量直接改 margin，实现跟随手指拖动
-            lp.leftMargin = (int) (moreBaseLeft + event.getRawX() - moreDownX);
-            lp.topMargin = (int) (moreBaseTop + event.getRawY() - moreDownY);
-            // 限制在屏幕内，至少露出一半可拖回
-            int half = v.getWidth() / 2;
-            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-            getWindowManager().getDefaultDisplay().getMetrics(dm);
-            lp.leftMargin = Math.max(-v.getWidth() + half, Math.min(lp.leftMargin, dm.widthPixels - half));
-            lp.topMargin = Math.max(0, Math.min(lp.topMargin, dm.heightPixels - half));
+            int[] screen = getFullScreenSize();
+            int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+            lp.leftMargin = clampInt((int) (moreBaseLeft + event.getRawX() - moreDownX), 0, Math.max(0, screen[0] - btn));
+            lp.topMargin = clampInt((int) (moreBaseTop + event.getRawY() - moreDownY), 0, Math.max(0, screen[1] - btn));
             v.setLayoutParams(lp);
           }
           return true;
         case MotionEvent.ACTION_UP:
           wakeMore();
-          if (moreMoved) saveMorePos();       // 拖动结束：记忆位置
-          else toggleMenu(v);                 // 单击（未拖动）→ toggle 菜单（出现在按钮旁）
+          if (moreMoved) {
+            int side = nearestEdgeSide();
+            if (side != EDGE_NONE) collapseMoreToEdge(side); // 靠近边缘：吸附并缩成小按钮
+            else {
+              saveMorePos();                               // 中间：记忆位置并按原逻辑淡化
+              wakeMore();
+            }
+            moreMoved = false;
+          } else {
+            toggleMenu(v);                                 // 单击（未拖动）→ toggle 菜单（出现在按钮旁）
+          }
           return true;
         case MotionEvent.ACTION_CANCEL:
-          if (moreMoved) saveMorePos();
+          if (moreMoved) {
+            int side = nearestEdgeSide();
+            if (side != EDGE_NONE) collapseMoreToEdge(side);
+            else saveMorePos();
+            moreMoved = false;
+          }
+          wakeMore();
           return true;
       }
       return true;
     });
+    // 贴边小按钮：点击仅还原为圆形悬浮按钮（不直接弹菜单）；再次点击圆形按钮才展开控制条
+    activityFullBinding.buttonMoreEdge.setOnClickListener(v -> expandMoreFromEdge(false));
     // 导航条显示时的固定三点按钮：toggle 菜单（出现在按钮旁）
     activityFullBinding.buttonMoreFixed.setOnClickListener(v -> toggleMenu(v));
     activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
@@ -380,13 +563,13 @@ public class FullActivity extends Activity implements SensorEventListener {
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
     // 悬浮按钮与导航条互斥：导航条显示时用固定三点按钮展开控制条，隐藏后才用悬浮按钮
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    activityFullBinding.buttonMoreFixed.setVisibility(isShow ? View.VISIBLE : View.GONE);
-    if (isShow) {
-      activityFullBinding.buttonMore.setVisibility(View.GONE);
-    } else {
-      activityFullBinding.buttonMore.setVisibility(View.VISIBLE);
-      activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
-      AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+    refreshFloatingMoreVisibility();
+    if (!isShow) {
+      if (!moreCollapsed) {
+        activityFullBinding.buttonMore.animate().alpha(1f).setDuration(120).start();
+        if (activityFullBinding.barView.getVisibility() != View.VISIBLE)
+          AppData.uiHandler.postDelayed(fadeMoreRunnable, MORE_FADE_DELAY);
+      }
       // 首次隐藏导航条时提示一次用法
       android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
       if (!tips.getBoolean("floating_more", false)) {

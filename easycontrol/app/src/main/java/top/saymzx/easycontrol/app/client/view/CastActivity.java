@@ -50,6 +50,13 @@ public class CastActivity extends Activity {
   private static final int REQUEST_INSTALL_APK = 1003;
   // 本机安装暂存 APK：安装成功才删除，取消/失败保留
   private java.io.File pendingInstallLocalFile = null;
+  // 列表数据版本与缓存：onResume 仅在数据变化时刷新，避免返回本页整表重建导致 2~3 秒卡顿/黑屏
+  private long renderedFavVersion = -1;
+  private long renderedConfigVersion = -1;
+  private long renderedRecentVersion = -1;
+  private final List<AppStore.RecentApp> cachedRecents = new ArrayList<>();
+  private final Map<String, String> cachedRecentNames = new HashMap<>();
+  private java.util.Set<String> cachedFavorites = new java.util.HashSet<>();
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -103,10 +110,15 @@ public class CastActivity extends Activity {
         if (binding != null) binding.castDeviceName.setText(deviceName);
       }
     }
-    // 返回本页时刷新单应用列表，及时显示刚运行过的应用（最近运行）和最新收藏/配置状态
+    // 返回本页时刷新：设备配置/名称同步更新；列表仅在收藏/配置/最近运行变化时才重建，
+    // 避免从全屏投屏返回时（关闭/最小化/窗口化）在 onResume 同步重建全部应用行造成卡顿和黑屏。
     if (binding != null) {
       String keyword = String.valueOf(binding.appSearch.getText()).trim().toLowerCase();
-      refreshLists(keyword);
+      boolean needFull = AppStore.getFavVersion() != renderedFavVersion
+        || AppStore.getConfigVersion() != renderedConfigVersion;
+      boolean needRecent = AppStore.getRecentVersion() != renderedRecentVersion;
+      if (needFull) refreshLists(keyword);
+      else if (needRecent) refreshRecentListOnly(keyword);
     }
   }
 
@@ -168,28 +180,70 @@ public class CastActivity extends Activity {
     return sp;
   }
 
-  private void refreshLists(String keyword) {
-    // 收藏
-    binding.favList.removeAllViews();
-    java.util.Set<String> favs = AppStore.getFavorites(device.uuid);
-    for (String pkg : favs) if (keyword.isEmpty() || match(pkg, keyword)) binding.favList.addView(appRow(pkg));
-    binding.favHeader.setVisibility(binding.favList.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+  // 刷新列表缓存（只读一次 SharedPreferences，避免 appRow 每个应用重复解析 JSON）
+  private void updateListCaches() {
+    cachedFavorites = AppStore.getFavorites(device.uuid);
+    cachedRecents.clear();
+    cachedRecents.addAll(AppStore.getRecents(device.uuid));
+    cachedRecentNames.clear();
+    for (AppStore.RecentApp r : cachedRecents) {
+      if (r.name != null && !r.name.isEmpty()) cachedRecentNames.put(r.pkg, r.name);
+    }
+  }
 
-    // 最近运行
+  private void updateAppEmpty() {
+    boolean empty = binding.allList.getChildCount() == 0
+      && binding.favList.getChildCount() == 0
+      && binding.recentList.getChildCount() == 0;
+    binding.appEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+  }
+
+  private void renderRecentList(String keyword) {
     binding.recentList.removeAllViews();
-    for (AppStore.RecentApp r : AppStore.getRecents(device.uuid)) {
+    for (AppStore.RecentApp r : cachedRecents) {
       if (keyword.isEmpty() || match(r.pkg, keyword)) binding.recentList.addView(appRow(r.pkg));
     }
     // 最近运行区域始终显示：没有记录时显示占位提示，避免用户以为该区域不存在
     binding.recentHeader.setVisibility(View.VISIBLE);
     binding.recentEmpty.setVisibility(binding.recentList.getChildCount() == 0 ? View.VISIBLE : View.GONE);
+  }
+
+  // 仅“最近运行”变化时（如单应用投屏后返回）局部刷新最近运行区，不重建全部应用/收藏
+  private void refreshRecentListOnly(String keyword) {
+    long rv = AppStore.getRecentVersion();
+    cachedRecents.clear();
+    cachedRecents.addAll(AppStore.getRecents(device.uuid));
+    cachedRecentNames.clear();
+    for (AppStore.RecentApp r : cachedRecents) {
+      if (r.name != null && !r.name.isEmpty()) cachedRecentNames.put(r.pkg, r.name);
+    }
+    renderRecentList(keyword);
+    updateAppEmpty();
+    renderedRecentVersion = rv;
+  }
+
+  private void refreshLists(String keyword) {
+    long favV = AppStore.getFavVersion();
+    long cfgV = AppStore.getConfigVersion();
+    long recV = AppStore.getRecentVersion();
+    updateListCaches();
+    // 收藏
+    binding.favList.removeAllViews();
+    for (String pkg : cachedFavorites) if (keyword.isEmpty() || match(pkg, keyword)) binding.favList.addView(appRow(pkg));
+    binding.favHeader.setVisibility(binding.favList.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+
+    // 最近运行
+    renderRecentList(keyword);
 
     // 全部
     binding.allList.removeAllViews();
     int shown = 0;
     for (String pkg : allPackages) if (keyword.isEmpty() || match(pkg, keyword)) { binding.allList.addView(appRow(pkg)); shown++; }
     binding.allHeader.setVisibility(shown == 0 ? View.GONE : View.VISIBLE);
-    binding.appEmpty.setVisibility((shown == 0 && binding.favList.getChildCount() == 0 && binding.recentList.getChildCount() == 0) ? View.VISIBLE : View.GONE);
+    updateAppEmpty();
+    renderedFavVersion = favV;
+    renderedConfigVersion = cfgV;
+    renderedRecentVersion = recV;
   }
 
   private boolean match(String pkg, String kw) {
@@ -200,12 +254,9 @@ public class CastActivity extends Activity {
 
   private View appRow(String pkg) {
     ItemCastAppBinding row = ItemCastAppBinding.inflate(getLayoutInflater());
-    // 应用名（纯名字，去掉可能内嵌的包名），包名单独一行显示
+    // 应用名（纯名字，去掉内嵌包名），包名单独一行显示
     String name = nameOfPkg.get(pkg);
-    if (name == null || name.isEmpty()) {
-      for (AppStore.RecentApp r : AppStore.getRecents(device.uuid))
-        if (r.pkg.equals(pkg) && !r.name.isEmpty()) { name = r.name; break; }
-    }
+    if (name == null || name.isEmpty()) name = cachedRecentNames.get(pkg);
     if (name == null) name = pkg;
     int paren = name.indexOf("  (");
     if (paren > 0) name = name.substring(0, paren);
@@ -215,8 +266,8 @@ public class CastActivity extends Activity {
     boolean hasCfg = AppStore.hasConfig(device.uuid, pkg);
     row.appCfgMark.setText(hasCfg ? R.string.cast_cfg_mark : R.string.cast_dev_cfg_mark);
     row.appCfgMark.setTextColor(getResources().getColor(hasCfg ? R.color.onColor2 : R.color.onCardBackgroundSecond));
-    // 收藏标记
-    row.appFavStar.setVisibility(AppStore.getFavorites(device.uuid).contains(pkg) ? View.VISIBLE : View.GONE);
+    // 收藏标记（使用本次刷新缓存的收藏集合，避免每行重复读取/解析 SharedPreferences）
+    row.appFavStar.setVisibility(cachedFavorites.contains(pkg) ? View.VISIBLE : View.GONE);
     // 图标框随机色（与主界面设备卡片一致）
     int idx = pkg.hashCode() & 0x7fffffff;
     int[] colors = {R.color.color1, R.color.color2, R.color.color3, R.color.color4, R.color.color5, R.color.color6, R.color.color7, R.color.color8, R.color.color9};

@@ -131,6 +131,20 @@ public class DeviceDetailActivity extends Activity {
       int val = followResolutionText.equals(str) ? 0 : Integer.parseInt(str);
       device.maxSize = val;
     }).getRoot());
+    // 码流最大宽度：独立于目标渲染分辨率，限制编码码流分辨率（scrcpy max_size 长边上限）
+    String streamMaxNoneText = getString(R.string.device_stream_max_width_none);
+    ArrayList<String> streamMaxList = new ArrayList<>();
+    streamMaxList.add(streamMaxNoneText);
+    Collections.addAll(streamMaxList, "2560", "1920", "1600", "1280", "1024", "800");
+    if (device.streamMaxWidth > 0 && !streamMaxList.contains(String.valueOf(device.streamMaxWidth))) {
+      streamMaxList.add(String.valueOf(device.streamMaxWidth));
+      Collections.sort(streamMaxList.subList(1, streamMaxList.size()), (a, b) -> Integer.compare(Integer.parseInt(b), Integer.parseInt(a)));
+    }
+    ArrayAdapter<String> streamMaxAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, streamMaxList);
+    String streamMaxConfig = device.streamMaxWidth > 0 ? String.valueOf(device.streamMaxWidth) : streamMaxNoneText;
+    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_stream_max_width), getString(R.string.device_stream_max_width_detail), streamMaxConfig, streamMaxAdapter, str -> {
+      device.streamMaxWidth = streamMaxNoneText.equals(str) ? 0 : Integer.parseInt(str);
+    }).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_fps), getString(R.string.device_max_fps_detail), String.valueOf(device.maxFps), maxFpsAdapter, str -> device.maxFps = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_video_bit), getString(R.string.device_max_video_bit_detail), String.valueOf(device.maxVideoBit), maxVideoBitAdapter, str -> device.maxVideoBit = Integer.parseInt(str)).getRoot());
     activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_h265), getString(R.string.device_use_h265_detail), device.useH265, isChecked -> device.useH265 = isChecked).getRoot());
@@ -197,6 +211,7 @@ public class DeviceDetailActivity extends Activity {
   // 把 APP 独立配置的字段覆盖到设备对象
   private static void applyConfig(Device d, Device cfg) {
     d.maxFps = cfg.maxFps; d.maxVideoBit = cfg.maxVideoBit; d.maxSize = cfg.maxSize;
+    d.streamMaxWidth = cfg.streamMaxWidth;
     d.useH265 = cfg.useH265; d.ppi = cfg.ppi;
     d.customResolutionOnConnect = cfg.customResolutionOnConnect;
     d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;

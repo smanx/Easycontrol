@@ -14,6 +14,26 @@ public final class VideoStats {
   private static volatile long droppedFrames = 0;     // 主动丢弃的帧数（拥塞/等待关键帧/队列满）
   private static volatile long decodeErrors = 0;      // MediaCodec 解码错误次数
 
+  // 解码排队延迟统计：送入 MediaCodec 到出队回调的耗时（含解码器内部多帧流水线等待）
+  private static final java.util.concurrent.atomic.AtomicLong qLatSumUs = new java.util.concurrent.atomic.AtomicLong();
+  private static final java.util.concurrent.atomic.AtomicLong qLatCount = new java.util.concurrent.atomic.AtomicLong();
+  private static final java.util.concurrent.atomic.AtomicLong qLatMaxUs = new java.util.concurrent.atomic.AtomicLong();
+
+  public static void addQueueLatency(long latencyUs) {
+    if (latencyUs < 0 || latencyUs > 5_000_000L) return;
+    qLatSumUs.addAndGet(latencyUs);
+    qLatCount.incrementAndGet();
+    qLatMaxUs.accumulateAndGet(latencyUs, Math::max);
+  }
+
+  public static String takeQueueLatencyStats() {
+    long count = qLatCount.getAndSet(0);
+    long sum = qLatSumUs.getAndSet(0);
+    long max = qLatMaxUs.getAndSet(0);
+    if (count == 0) return "0/0";
+    return String.format(java.util.Locale.ROOT, "%.1f/%.1f", sum / 1000.0 / count, max / 1000.0);
+  }
+
   // 最近若干帧的解码耗时样本。用固定窗口均值并剔除单个最大值，避免偶发卡顿
   // （如静止后补发的陈旧帧）把显示值长时间拉高；同时保留对真实持续高耗时的反映。
   private static final int SAMPLE_WINDOW = 16;
@@ -30,6 +50,9 @@ public final class VideoStats {
     decodeErrors = 0;
     sampleCount = 0;
     sampleIndex = 0;
+    qLatSumUs.set(0);
+    qLatCount.set(0);
+    qLatMaxUs.set(0);
   }
 
   public static void setDecoder(String name, boolean hw, String videoCodec) {

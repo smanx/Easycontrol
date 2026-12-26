@@ -147,6 +147,12 @@ public class ScrcpyStream {
     if (maxSizeOverride != null) maxSize = maxSizeOverride;
     // 拖拽自适应：视频尺寸须等于虚拟屏尺寸（1:1），max_size 必须为 0，否则 resize 后画面被 clamp
     if (device.dragResize && !isMirror) maxSize = 0;
+    // 码流最大宽度：独立限制编码输出码流分辨率（scrcpy max_size=长边上限），
+    // 与目标渲染分辨率解耦，允许在自定义目标分辨率基础上单独压低码流清晰度。
+    // 拖拽自适应要求视频与虚拟屏 1:1，不叠加码流缩放。
+    if (device.streamMaxWidth > 0 && !(device.dragResize && !isMirror)) {
+      maxSize = maxSize > 0 ? Math.min(maxSize, device.streamMaxWidth) : device.streamMaxWidth;
+    }
 
     // 3. 启动 server（后台，不等待结束）
     startAppPackage = singleApp;
@@ -154,9 +160,12 @@ public class ScrcpyStream {
     int directIndex = scid % DIRECT_PORT_SPAN;
     if (directIndex < 0) directIndex += DIRECT_PORT_SPAN;
     int directPort = useDirect ? DIRECT_PORT_BASE + directIndex : 0;
-    // 镜像模式连接前先主动 WAKEUP：若被控端屏幕本来处于熄灭状态，scrcpy 先创建的虚拟显示
-    // 在随后亮屏时不会恢复出帧，表现为投屏窗口一直黑屏。先点亮再启动 server 可稳定出画面。
-    if (isMirror && device.wakeOnConnect) {
+    // 连接前主动唤醒被控端物理屏（仅当配置开启唤醒）：
+    // - 镜像模式：若熄灭则先点亮，避免 scrcpy 先创建的虚拟显示在随后亮屏时不出帧/一直黑屏。
+    // - 虚拟屏模式（单应用/空扩展屏）：后续不再发送 SET_DISPLAY_POWER，统一在这里用
+    //   KEYCODE_WAKEUP 通过 PowerManager 正规唤醒（不会把物理屏置为“背光亮但屏幕黑”的异常状态）。
+    // 唤醒是幂等的，已亮屏时不会再触发关屏。
+    if (device.wakeOnConnect) {
       try {
         adb.runAdbCmd("input keyevent KEYCODE_WAKEUP");
         Thread.sleep(300);
